@@ -149,7 +149,7 @@ Po odtworzeniu sprawdź wynik. Uruchom eksport jeszcze raz, a potem `git status 
 
 | Katalog | Zawartość |
 |---|---|
-| `shop/` | Kod sklepu, motyw i moduły własne, Dockerfile, teksty stron CMS w `shop/cms/` do wklejenia w panelu |
+| `shop/` | Kod sklepu, motyw i moduły własne, Dockerfile |
 | `scraper/` | Scraper i jego testy |
 | `scraper-results/` | Wyniki scrapowania w UTF-8 z adresami zdjęć i do 20 przykładowych zdjęć |
 | `tests/` | Testy E2E w Playwright |
