@@ -10,10 +10,11 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import requests
+import urllib3
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_SHOP_URL = "http://localhost:8080"
+DEFAULT_SHOP_URL = "https://localhost"
 DEFAULT_ENV_PATH = Path(__file__).resolve().parent.parent / "deploy" / ".env"
 
 
@@ -52,6 +53,46 @@ def resolve_ws_config(
         shop_url = DEFAULT_SHOP_URL
 
     return ws_key, shop_url
+
+
+def parse_ssl_verify(value: str | None) -> bool | str:
+    """Parse PS_SSL_VERIFY into bool or CA bundle path."""
+    text = (value or "").strip()
+    if not text:
+        return True
+    lower = text.lower()
+    if lower in ("0", "false", "no", "off"):
+        return False
+    if lower in ("1", "true", "yes", "on"):
+        return True
+    return text
+
+
+def resolve_ssl_verify(
+    env_path: Path = DEFAULT_ENV_PATH,
+    insecure: bool = False,
+    ca_bundle: str | None = None,
+) -> bool | str:
+    """Resolve TLS verification setting with CLI > os.environ > env_path > True precedence."""
+    if insecure:
+        return False
+    if ca_bundle and ca_bundle.strip():
+        return ca_bundle.strip()
+
+    raw = os.environ.get("PS_SSL_VERIFY", "").strip()
+    if not raw:
+        raw = read_env_value(env_path, "PS_SSL_VERIFY").strip()
+    return parse_ssl_verify(raw)
+
+
+def create_ws_session(ws_key: str, verify_ssl: bool | str = True) -> requests.Session:
+    """Create a configured requests.Session for the PrestaShop Webservice API."""
+    session = requests.Session()
+    session.auth = (ws_key, "")
+    session.verify = verify_ssl
+    if verify_ssl is False:
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+    return session
 
 
 def slugify(text: str, fallback: str = "item") -> str:

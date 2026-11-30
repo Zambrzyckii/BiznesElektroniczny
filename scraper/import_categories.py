@@ -13,8 +13,10 @@ from typing import Any
 import requests
 
 from webservice_client import (
+    create_ws_session,
     extract_multilang_text,
     raise_for_status_with_body,
+    resolve_ssl_verify,
     resolve_ws_config,
     set_element_text,
     set_multilang_text,
@@ -216,6 +218,16 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Base URL of the PrestaShop instance.",
     )
+    parser.add_argument(
+        "--insecure",
+        action="store_true",
+        help="Disable TLS certificate verification (for self-signed local certificates).",
+    )
+    parser.add_argument(
+        "--ca-bundle",
+        default=None,
+        help="Path to a CA bundle for TLS certificate verification.",
+    )
     args = parser.parse_args(argv)
 
     ws_key, shop_url = resolve_ws_config(args.shop_url)
@@ -223,10 +235,11 @@ def main(argv: list[str] | None = None) -> int:
         logger.error("PS_WS_KEY is required (set in environment or deploy/.env)")
         return 1
 
+    verify_ssl = resolve_ssl_verify(insecure=args.insecure, ca_bundle=args.ca_bundle)
+
     try:
         categories = json.loads(args.categories.read_text(encoding="utf-8"))
-        with requests.Session() as session:
-            session.auth = (ws_key, "")
+        with create_ws_session(ws_key, verify_ssl=verify_ssl) as session:
             import_categories(session, shop_url, categories)
     except (requests.RequestException, OSError, ET.ParseError, ValueError) as exc:
         logger.error("Category import failed: %s", exc)

@@ -10,6 +10,8 @@ if [ -z "${PS_WS_KEY:-}" ] && [ -f "$SCRIPT_DIR/.env" ]; then
       ''|'#'*) continue ;;
       PS_WS_KEY=*)
         val="${line#PS_WS_KEY=}"
+        val="${val#"${val%%[![:space:]]*}"}"
+        val="${val%"${val##*[![:space:]]}"}"
         if [[ "$val" =~ ^\"(.*)\"$ ]]; then
           val="${BASH_REMATCH[1]}"
         elif [[ "$val" =~ ^\'(.*)\'$ ]]; then
@@ -74,6 +76,8 @@ $account->associateTo(1);
 
 $permissions = [
     'categories' => ['GET' => 1, 'POST' => 1, 'PUT' => 1],
+    'countries' => ['GET' => 1],
+    'images' => ['GET' => 1, 'POST' => 1],
     'products' => ['GET' => 1, 'POST' => 1, 'PUT' => 1],
     'stock_availables' => ['GET' => 1, 'PUT' => 1],
     'tax_rule_groups' => ['GET' => 1],
