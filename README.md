@@ -83,7 +83,7 @@ Ustawienia z "Listy ustawień" w `docs/adr/0006-settings-versioning.md` leżą w
 | `payment-restrictions.sql` | Ograniczenia płatności według przewoźników, krajów i walut, zapisane przez nazwę modułu |
 | `carrier-logos/` | Pliki logo przewoźników, które odpowiadają identyfikatorom z migawki |
 
-Nowa tabela albo nowy klucz trafia do `tables.txt` lub `config-keys.txt` w tym samym PR, po sprawdzeniu, że nie zawiera danych osobowych ani sekretu. Eksport zapisuje tylko pozycje z "Listy ustawień" w ADR 0006, więc nie zawiera danych klientów, haseł, kluczy API ani wartości z `deploy/.env`.
+Nowa tabela albo nowy klucz trafia do `tables.txt` lub `config-keys.txt` w tym samym PR, po sprawdzeniu, że nie zawiera danych osobowych ani sekretu. Eksport zapisuje tylko pozycje z "Listy ustawień" w ADR 0006, więc nie zawiera danych klientów, haseł, kluczy API ani wartości z `deploy/.env`. Klucz, który ustawia skrypt startowy z `deploy/init-scripts/` (mechanizm "Skrypt startowy" w ADR 0006), nie trafia na listę, bo `restore-settings.sh` działa po skrypcie i nadpisałby jego wartość starszą z eksportu.
 
 ### Kiedy eksportować
 
