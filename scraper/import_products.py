@@ -8,7 +8,9 @@ import json
 import logging
 import math
 import random
+import re
 import sys
+import time
 import xml.etree.ElementTree as ET
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -18,7 +20,9 @@ import requests
 
 from import_categories import parse_existing_categories
 from webservice_client import (
+    create_ws_session,
     raise_for_status_with_body,
+    resolve_ssl_verify,
     resolve_ws_config,
     set_element_text,
     set_multilang_text,
@@ -28,6 +32,8 @@ from webservice_client import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_PRODUCTS_PATH = Path(__file__).resolve().parent.parent / "scraper-results" / "products.json"
+DEFAULT_IMAGES_MANIFEST_PATH = Path(__file__).resolve().parent.parent / "scraper-results" / "images.json"
+DEFAULT_IMAGES_DIR = Path(__file__).resolve().parent / "images"
 DEFAULT_STOCK_SEED = 42
 
 POST_READONLY_TAGS = ("manufacturer_name", "quantity", "position_in_category", "type", "id")
@@ -107,10 +113,27 @@ def compute_stock_quantities(products: list[dict[str, Any]], seed: int = DEFAULT
     return quantities
 
 
+def parse_country_id(xml_bytes: bytes) -> str | None:
+    """Parse /api/countries?filter[iso_code]=PL&display=[id] XML and return the country id."""
+    root = ET.fromstring(xml_bytes)
+    country_nodes = root.findall("./countries/country") or root.findall("./country")
+    for node in country_nodes:
+        country_id = (node.findtext("id") or "").strip()
+        if country_id:
+            return country_id
+    return None
+
+
+def _is_polish_group_name(name: str) -> bool:
+    """Return True when a tax rule group name has PL as a standalone token."""
+    return re.search(r"\bPL\b", name.upper()) is not None
+
+
 def parse_vat_group_map(
     taxes_xml: bytes,
     tax_rules_xml: bytes,
     tax_rule_groups_xml: bytes,
+    country_id: str | None = None,
 ) -> dict[int, str]:
     """Map integer VAT rates (e.g. 5, 8, 23) to active PrestaShop id_tax_rules_group."""
     taxes_root = ET.fromstring(taxes_xml)
@@ -142,6 +165,10 @@ def parse_vat_group_map(
     rule_nodes = rules_root.findall("./tax_rules/tax_rule") or rules_root.findall("./tax_rule")
     candidates: dict[int, dict[str, str]] = {}
     for node in rule_nodes:
+        if country_id is not None:
+            rule_country = (node.findtext("id_country") or "").strip()
+            if rule_country != country_id:
+                continue
         group_id = (node.findtext("id_tax_rules_group") or "").strip()
         tax_id = (node.findtext("id_tax") or "").strip()
         if group_id in active_groups and tax_id in active_taxes:
@@ -150,10 +177,13 @@ def parse_vat_group_map(
 
     vat_map: dict[int, str] = {}
     for rate, group_entries in candidates.items():
-        best_id = sorted(
-            group_entries.keys(),
-            key=lambda gid: ("PL" not in group_entries[gid].upper(), int(gid)),
-        )[0]
+        if country_id is not None:
+            best_id = sorted(group_entries.keys(), key=int)[0]
+        else:
+            best_id = sorted(
+                group_entries.keys(),
+                key=lambda gid: (not _is_polish_group_name(group_entries[gid]), int(gid)),
+            )[0]
         vat_map[rate] = best_id
     return vat_map
 
@@ -351,14 +381,117 @@ def _update_stock_available(
     raise_for_status_with_body(put_resp)
 
 
+def parse_existing_product_image_ids(xml_bytes: bytes) -> list[str]:
+    """Parse /api/images/products/{id} XML and return existing image declination IDs."""
+    root = ET.fromstring(xml_bytes)
+    image_ids: list[str] = []
+    for node in root.findall(".//declination"):
+        img_id = (node.attrib.get("id") or "").strip()
+        if img_id:
+            image_ids.append(img_id)
+    return image_ids
+
+
+def resolve_product_image_paths(
+    product: dict[str, Any],
+    images_manifest: dict[str, list[dict[str, Any]]],
+    images_dir: Path,
+) -> list[Path]:
+    """Resolve ordered local image paths for a product and verify each file exists."""
+    entries = images_manifest.get(str(product["id"]), [])
+    paths: list[Path] = []
+    for entry in entries:
+        filename = entry["file"]
+        img_path = images_dir / filename
+        if not img_path.is_file():
+            raise FileNotFoundError(f"Image file not found for {product_reference(product)}: {img_path}")
+        paths.append(img_path)
+    return paths
+
+
+def _sync_product_images(
+    session: requests.Session,
+    base_url: str,
+    product_id: str,
+    image_paths: list[Path],
+    timeout: int,
+) -> tuple[int, int]:
+    """Upload missing product images in manifest order so the first image becomes cover."""
+    if not image_paths:
+        return 0, 0
+
+    list_resp = session.get(f"{base_url}/api/images/products/{product_id}", timeout=timeout)
+    if list_resp.status_code == 404:
+        existing_count = 0
+    else:
+        raise_for_status_with_body(list_resp)
+        existing_count = len(parse_existing_product_image_ids(list_resp.content))
+
+    if existing_count >= len(image_paths):
+        return 0, len(image_paths)
+
+    uploaded = 0
+    for img_path in image_paths[existing_count:]:
+        data = img_path.read_bytes()
+        post_resp = session.post(
+            f"{base_url}/api/images/products/{product_id}",
+            files={"image": (img_path.name, data, "image/jpeg")},
+            timeout=timeout,
+        )
+        raise_for_status_with_body(post_resp)
+        uploaded += 1
+
+    return uploaded, existing_count
+
+
+def _validate_product_record(
+    product: Any,
+    vat_map: dict[int, str],
+    home_id: str,
+    categories_map: dict[tuple[str, str], str],
+    images_manifest: dict[str, list[dict[str, Any]]] | None,
+    images_dir: Path | None,
+) -> tuple[str, str, str, list[str], list[Path]]:
+    """Validate a single product record before writing to PrestaShop."""
+    if not isinstance(product, dict):
+        raise ValueError(f"Product entry must be a JSON object, got {type(product).__name__}")
+    if product.get("id") is None:
+        raise ValueError("Missing product id")
+
+    ref = product_reference(product)
+    name = product.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError(f"Missing product name for {ref}")
+    if product.get("price_gross") is None:
+        raise ValueError(f"Missing price_gross for {ref}")
+
+    raw_vat = product.get("vat_rate")
+    if raw_vat is None or isinstance(raw_vat, bool):
+        raise ValueError(f"Invalid vat_rate for {ref}: {raw_vat!r}")
+    vat_rate = int(raw_vat)
+    tax_group_id = vat_map.get(vat_rate)
+    if tax_group_id is None:
+        raise ValueError(f"No active tax rules group found for VAT rate {vat_rate}% ({ref})")
+
+    default_cat_id, category_ids = resolve_product_categories(product, home_id, categories_map)
+    image_paths: list[Path] = []
+    if images_manifest is not None and images_dir is not None:
+        image_paths = resolve_product_image_paths(product, images_manifest, images_dir)
+
+    return ref, tax_group_id, default_cat_id, category_ids, image_paths
+
+
 def import_products(
     session: requests.Session,
     shop_url: str,
     products: list[dict[str, Any]],
     stock_seed: int = DEFAULT_STOCK_SEED,
     timeout: int = 30,
-) -> dict[str, int]:
-    """Import products with prices, VAT, weight and stock idempotently into PrestaShop."""
+    images_manifest: dict[str, list[dict[str, Any]]] | None = None,
+    images_dir: Path | None = None,
+) -> dict[str, int | float]:
+    """Import products with prices, VAT, weight, stock and optional images idempotently."""
+    started_at = time.monotonic()
     base_url = shop_url.rstrip("/")
 
     blank_resp = session.get(f"{base_url}/api/products?schema=blank", timeout=timeout)
@@ -369,79 +502,145 @@ def import_products(
     raise_for_status_with_body(cats_resp)
     home_id, categories_map = parse_existing_categories(cats_resp.content)
 
+    countries_resp = session.get(f"{base_url}/api/countries?filter[iso_code]=PL&display=[id]", timeout=timeout)
+    raise_for_status_with_body(countries_resp)
+    country_id = parse_country_id(countries_resp.content)
+
     taxes_resp = session.get(f"{base_url}/api/taxes?display=full", timeout=timeout)
     raise_for_status_with_body(taxes_resp)
     tax_rules_resp = session.get(f"{base_url}/api/tax_rules?display=full", timeout=timeout)
     raise_for_status_with_body(tax_rules_resp)
     tax_groups_resp = session.get(f"{base_url}/api/tax_rule_groups?display=full", timeout=timeout)
     raise_for_status_with_body(tax_groups_resp)
-    vat_map = parse_vat_group_map(taxes_resp.content, tax_rules_resp.content, tax_groups_resp.content)
+    vat_map = parse_vat_group_map(
+        taxes_resp.content,
+        tax_rules_resp.content,
+        tax_groups_resp.content,
+        country_id=country_id,
+    )
 
     existing_resp = session.get(f"{base_url}/api/products?display=[id,reference]", timeout=timeout)
     raise_for_status_with_body(existing_resp)
     existing_products = parse_existing_products(existing_resp.content)
 
-    stock_quantities = compute_stock_quantities(products, seed=stock_seed)
+    valid_id_products = [p for p in products if isinstance(p, dict) and p.get("id") is not None]
+    stock_quantities = compute_stock_quantities(valid_id_products, seed=stock_seed)
     headers = {"Content-Type": "application/xml"}
 
     created = 0
     updated = 0
+    rejected = 0
+    images_uploaded = 0
+    images_skipped = 0
 
     for product in products:
-        ref = product_reference(product)
-        vat_rate = int(product["vat_rate"])
-        tax_group_id = vat_map.get(vat_rate)
-        if tax_group_id is None:
-            raise ValueError(f"No active tax rules group found for VAT rate {vat_rate}% ({ref})")
-
-        default_cat_id, category_ids = resolve_product_categories(product, home_id, categories_map)
-        existing_id = existing_products.get(ref)
-
-        if existing_id is not None:
-            get_resp = session.get(f"{base_url}/api/products/{existing_id}", timeout=timeout)
-            raise_for_status_with_body(get_resp)
-            payload = update_product_xml(get_resp.content, product, tax_group_id, default_cat_id, category_ids)
-            put_resp = session.put(
-                f"{base_url}/api/products/{existing_id}",
-                data=payload,
-                headers=headers,
-                timeout=timeout,
+        label = (
+            product_reference(product)
+            if isinstance(product, dict) and product.get("id") is not None
+            else "<unknown>"
+        )
+        try:
+            ref, tax_group_id, default_cat_id, category_ids, image_paths = _validate_product_record(
+                product,
+                vat_map,
+                home_id,
+                categories_map,
+                images_manifest,
+                images_dir,
             )
-            raise_for_status_with_body(put_resp)
-            product_id = existing_id
-            updated += 1
-        else:
-            payload = build_product_xml(blank_xml, product, tax_group_id, default_cat_id, category_ids)
-            post_resp = session.post(
-                f"{base_url}/api/products",
-                data=payload,
-                headers=headers,
-                timeout=timeout,
-            )
-            raise_for_status_with_body(post_resp)
-            resp_root = ET.fromstring(post_resp.content)
-            product_id = (resp_root.findtext("./product/id") or "").strip()
-            if not product_id:
-                raise ValueError(f"Missing ./product/id in POST response for {ref}")
-            existing_products[ref] = product_id
-            created += 1
+            existing_id = existing_products.get(ref)
 
-        _update_stock_available(session, base_url, product_id, stock_quantities[ref], timeout)
+            if existing_id is not None:
+                get_resp = session.get(f"{base_url}/api/products/{existing_id}", timeout=timeout)
+                raise_for_status_with_body(get_resp)
+                payload = update_product_xml(get_resp.content, product, tax_group_id, default_cat_id, category_ids)
+                put_resp = session.put(
+                    f"{base_url}/api/products/{existing_id}",
+                    data=payload,
+                    headers=headers,
+                    timeout=timeout,
+                )
+                raise_for_status_with_body(put_resp)
+                product_id = existing_id
+                was_created = False
+            else:
+                payload = build_product_xml(blank_xml, product, tax_group_id, default_cat_id, category_ids)
+                post_resp = session.post(
+                    f"{base_url}/api/products",
+                    data=payload,
+                    headers=headers,
+                    timeout=timeout,
+                )
+                raise_for_status_with_body(post_resp)
+                resp_root = ET.fromstring(post_resp.content)
+                product_id = (resp_root.findtext("./product/id") or "").strip()
+                if not product_id:
+                    raise ValueError(f"Missing ./product/id in POST response for {ref}")
+                existing_products[ref] = product_id
+                was_created = True
 
-    logger.info("Products imported: %d created, %d updated", created, updated)
-    return {"created": created, "updated": updated}
+            _update_stock_available(session, base_url, product_id, stock_quantities[ref], timeout)
+
+            if image_paths:
+                uploaded, skipped = _sync_product_images(session, base_url, product_id, image_paths, timeout)
+                images_uploaded += uploaded
+                images_skipped += skipped
+
+            if was_created:
+                created += 1
+            else:
+                updated += 1
+        except (requests.RequestException, OSError, ET.ParseError, ValueError, TypeError, KeyError) as exc:
+            logger.error("Rejected product %s: %s", label, exc)
+            rejected += 1
+
+    elapsed_seconds = round(time.monotonic() - started_at, 2)
+    logger.info(
+        "Import report: created=%d, updated=%d, rejected=%d, images_uploaded=%d, images_skipped=%d, elapsed=%.2fs",
+        created,
+        updated,
+        rejected,
+        images_uploaded,
+        images_skipped,
+        elapsed_seconds,
+    )
+    return {
+        "created": created,
+        "updated": updated,
+        "rejected": rejected,
+        "images_uploaded": images_uploaded,
+        "images_skipped": images_skipped,
+        "elapsed_seconds": elapsed_seconds,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint for importing products into PrestaShop."""
+    """CLI entrypoint for importing products and their images into PrestaShop."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
-    parser = argparse.ArgumentParser(description="Import products into PrestaShop via Webservice API.")
+    parser = argparse.ArgumentParser(description="Import products and images into PrestaShop via Webservice API.")
     parser.add_argument(
         "--products",
         type=Path,
         default=DEFAULT_PRODUCTS_PATH,
         help="Path to products.json file.",
+    )
+    parser.add_argument(
+        "--images-manifest",
+        type=Path,
+        default=DEFAULT_IMAGES_MANIFEST_PATH,
+        help="Path to images.json manifest file.",
+    )
+    parser.add_argument(
+        "--images-dir",
+        type=Path,
+        default=DEFAULT_IMAGES_DIR,
+        help="Directory containing local product image files.",
+    )
+    parser.add_argument(
+        "--skip-images",
+        action="store_true",
+        help="Import products without uploading product images.",
     )
     parser.add_argument(
         "--shop-url",
@@ -454,6 +653,16 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_STOCK_SEED,
         help="Seed for deterministic stock quantity assignment.",
     )
+    parser.add_argument(
+        "--insecure",
+        action="store_true",
+        help="Disable TLS certificate verification (for self-signed local certificates).",
+    )
+    parser.add_argument(
+        "--ca-bundle",
+        default=None,
+        help="Path to a CA bundle for TLS certificate verification.",
+    )
     args = parser.parse_args(argv)
 
     ws_key, shop_url = resolve_ws_config(args.shop_url)
@@ -461,16 +670,30 @@ def main(argv: list[str] | None = None) -> int:
         logger.error("PS_WS_KEY is required (set in environment or deploy/.env)")
         return 1
 
+    verify_ssl = resolve_ssl_verify(insecure=args.insecure, ca_bundle=args.ca_bundle)
+
     try:
         products = json.loads(args.products.read_text(encoding="utf-8"))
-        with requests.Session() as session:
-            session.auth = (ws_key, "")
-            import_products(session, shop_url, products, stock_seed=args.stock_seed)
-    except (requests.RequestException, OSError, ET.ParseError, ValueError) as exc:
+        images_manifest = None
+        images_dir = None
+        if not args.skip_images:
+            images_manifest = json.loads(args.images_manifest.read_text(encoding="utf-8"))
+            images_dir = args.images_dir
+
+        with create_ws_session(ws_key, verify_ssl=verify_ssl) as session:
+            report = import_products(
+                session,
+                shop_url,
+                products,
+                stock_seed=args.stock_seed,
+                images_manifest=images_manifest,
+                images_dir=images_dir,
+            )
+    except (requests.RequestException, OSError, ET.ParseError, ValueError, TypeError, KeyError) as exc:
         logger.error("Product import failed: %s", exc)
         return 1
 
-    return 0
+    return 1 if report["rejected"] > 0 else 0
 
 
 if __name__ == "__main__":

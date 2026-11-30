@@ -123,14 +123,22 @@ TAX_RULE_GROUPS_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
 </prestashop>
 """
 
+COUNTRIES_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
+<prestashop>
+  <countries>
+    <country><id>14</id></country>
+  </countries>
+</prestashop>
+"""
+
 TAX_RULES_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
 <prestashop>
   <tax_rules>
-    <tax_rule><id>1</id><id_tax_rules_group>1</id_tax_rules_group><id_tax>1</id_tax></tax_rule>
-    <tax_rule><id>2</id><id_tax_rules_group>2</id_tax_rules_group><id_tax>1</id_tax></tax_rule>
-    <tax_rule><id>3</id><id_tax_rules_group>3</id_tax_rules_group><id_tax>2</id_tax></tax_rule>
-    <tax_rule><id>4</id><id_tax_rules_group>4</id_tax_rules_group><id_tax>3</id_tax></tax_rule>
-    <tax_rule><id>5</id><id_tax_rules_group>5</id_tax_rules_group><id_tax>3</id_tax></tax_rule>
+    <tax_rule><id>1</id><id_tax_rules_group>1</id_tax_rules_group><id_tax>1</id_tax><id_country>8</id_country></tax_rule>
+    <tax_rule><id>2</id><id_tax_rules_group>2</id_tax_rules_group><id_tax>1</id_tax><id_country>14</id_country></tax_rule>
+    <tax_rule><id>3</id><id_tax_rules_group>3</id_tax_rules_group><id_tax>2</id_tax><id_country>14</id_country></tax_rule>
+    <tax_rule><id>4</id><id_tax_rules_group>4</id_tax_rules_group><id_tax>3</id_tax><id_country>14</id_country></tax_rule>
+    <tax_rule><id>5</id><id_tax_rules_group>5</id_tax_rules_group><id_tax>3</id_tax><id_country>14</id_country></tax_rule>
   </tax_rules>
 </prestashop>
 """
@@ -199,10 +207,13 @@ class FakeProductShopSession:
 
     def __init__(self, initial_products: dict[str, bytes] | None = None, next_id: int = 100) -> None:
         self.auth: tuple[str, str] | None = None
+        self.verify: bool | str = True
         self.calls: list[dict[str, Any]] = []
         self._next_id = next_id
+        self._next_image_id = 500
         self._products: dict[str, bytes] = dict(initial_products or {})
         self._stocks: dict[str, dict[str, str]] = {}
+        self._images: dict[str, list[tuple[str, str, bytes]]] = {}
         for prod_id in self._products:
             self._stocks[prod_id] = {"id": f"9{prod_id}", "id_product": prod_id, "quantity": "0"}
 
@@ -218,6 +229,8 @@ class FakeProductShopSession:
             return FakeResponse(BLANK_PRODUCT_XML)
         if url.endswith("/api/categories?display=full"):
             return FakeResponse(CATEGORIES_XML)
+        if url.endswith("/api/countries?filter[iso_code]=PL&display=[id]"):
+            return FakeResponse(COUNTRIES_XML)
         if url.endswith("/api/taxes?display=full"):
             return FakeResponse(TAXES_XML)
         if url.endswith("/api/tax_rules?display=full"):
@@ -226,6 +239,17 @@ class FakeProductShopSession:
             return FakeResponse(TAX_RULE_GROUPS_XML)
         if url.endswith("/api/products?display=[id,reference]"):
             return FakeResponse(self._render_products_list_xml())
+        if "/api/images/products/" in url:
+            prod_id = url.rsplit("/", 1)[-1]
+            items = self._images.get(prod_id, [])
+            if not items:
+                return FakeResponse(b"<error>Not found</error>", status_code=404)
+            declinations = "".join(f'<declination id="{img_id}"/>' for img_id, _, _ in items)
+            xml = (
+                "<?xml version='1.0' encoding='utf-8'?>"
+                f"<prestashop><image id='{prod_id}'>{declinations}</image></prestashop>"
+            )
+            return FakeResponse(xml.encode("utf-8"))
         if "/api/products/" in url:
             prod_id = url.rsplit("/", 1)[-1]
             if prod_id in self._products:
@@ -251,12 +275,36 @@ class FakeProductShopSession:
     def post(
         self,
         url: str,
-        data: bytes,
+        data: bytes | None = None,
         headers: dict[str, str] | None = None,
+        files: dict[str, Any] | None = None,
         timeout: int = 30,
     ) -> FakeResponse:
-        self.calls.append({"method": "POST", "url": url, "headers": headers or {}, "data": data, "timeout": timeout})
+        self.calls.append(
+            {
+                "method": "POST",
+                "url": url,
+                "headers": headers or {},
+                "data": data,
+                "files": files,
+                "timeout": timeout,
+            }
+        )
+        if "/api/images/products/" in url:
+            assert files is not None and "image" in files
+            prod_id = url.rsplit("/", 1)[-1]
+            filename, payload_bytes, _ = files["image"]
+            img_id = str(self._next_image_id)
+            self._next_image_id += 1
+            self._images.setdefault(prod_id, []).append((img_id, filename, payload_bytes))
+            resp_xml = (
+                "<?xml version='1.0' encoding='utf-8'?>"
+                f"<prestashop><image><id>{img_id}</id></image></prestashop>"
+            )
+            return FakeResponse(resp_xml.encode("utf-8"), status_code=200)
+
         assert url.endswith("/api/products")
+        assert data is not None
         root = ET.fromstring(data)
         prod_el = root.find("./product")
         assert prod_el is not None
@@ -358,11 +406,39 @@ def test_parse_vat_group_map_prefers_active_pl_groups() -> None:
     assert vat_map == {23: "2", 8: "3", 5: "4"}
 
 
-def test_missing_vat_rate_raises_value_error() -> None:
+def test_parse_vat_group_map_filters_by_country_and_avoids_simplified_false_positive() -> None:
+    groups_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <prestashop>
+      <tax_rule_groups>
+        <tax_rule_group>
+          <id>1</id><name>EU Simplified Rate (23%)</name><active>1</active><deleted>0</deleted>
+        </tax_rule_group>
+        <tax_rule_group>
+          <id>2</id><name>PL Standard Rate (23%)</name><active>1</active><deleted>0</deleted>
+        </tax_rule_group>
+      </tax_rule_groups>
+    </prestashop>
+    """
+    rules_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <prestashop>
+      <tax_rules>
+        <tax_rule><id>1</id><id_tax_rules_group>1</id_tax_rules_group><id_tax>1</id_tax><id_country>8</id_country></tax_rule>
+        <tax_rule><id>2</id><id_tax_rules_group>2</id_tax_rules_group><id_tax>1</id_tax><id_country>14</id_country></tax_rule>
+      </tax_rules>
+    </prestashop>
+    """
+    assert parse_vat_group_map(TAXES_XML, rules_xml, groups_xml, country_id="14") == {23: "2"}
+    assert parse_vat_group_map(TAXES_XML, rules_xml, groups_xml, country_id=None) == {23: "2"}
+
+
+def test_missing_vat_rate_is_rejected_without_writing_product() -> None:
     session = FakeProductShopSession()
     bad_product = dict(SAMPLE_PRODUCTS[0], vat_rate=19)
-    with pytest.raises(ValueError, match="VAT rate 19%"):
-        import_products.import_products(session, "http://localhost:8080", [bad_product])
+    report = import_products.import_products(session, "https://localhost", [bad_product])
+    assert report["created"] == 0
+    assert report["updated"] == 0
+    assert report["rejected"] == 1
+    assert not [c for c in session.calls if c["method"] in ("POST", "PUT")]
 
 
 def test_compute_stock_quantities_deterministic_and_bounds() -> None:
@@ -481,7 +557,15 @@ def test_end_to_end_create_idempotent_rerun_and_stock_updates(
     monkeypatch.setenv("PS_WS_KEY", ws_key)
     monkeypatch.setattr(import_products.requests, "Session", lambda: session)
 
-    cli_args = ["--products", str(products_file), "--shop-url", "http://localhost:8080", "--stock-seed", "42"]
+    cli_args = [
+        "--products",
+        str(products_file),
+        "--shop-url",
+        "https://localhost",
+        "--stock-seed",
+        "42",
+        "--skip-images",
+    ]
     with caplog.at_level(logging.WARNING):
         exit_code = main(cli_args)
     assert exit_code == 0
@@ -502,13 +586,104 @@ def test_end_to_end_create_idempotent_rerun_and_stock_updates(
 
     # Idempotent rerun updates all 3 products without creating duplicates
     session.calls.clear()
-    assert main(["--products", str(products_file), "--shop-url", "http://localhost:8080", "--stock-seed", "42"]) == 0
+    assert main(cli_args) == 0
     post_rerun = [c for c in session.calls if c["method"] == "POST"]
     put_prod_rerun = [c for c in session.calls if c["method"] == "PUT" and "/api/products/" in c["url"]]
     put_stock_rerun = [c for c in session.calls if c["method"] == "PUT" and "/api/stock_availables/" in c["url"]]
     assert len(post_rerun) == 0
     assert len(put_prod_rerun) == 3
     assert len(put_stock_rerun) == 3
+
+
+def test_image_upload_order_idempotency_and_report_logging(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    products_file = tmp_path / "products.json"
+    products_file.write_text(json.dumps(SAMPLE_PRODUCTS, ensure_ascii=False), encoding="utf-8")
+
+    images_dir = tmp_path / "images"
+    images_dir.mkdir()
+    (images_dir / "311-1.jpg").write_bytes(b"img-311-cover")
+    (images_dir / "311-2.jpg").write_bytes(b"img-311-second")
+    (images_dir / "405-1.jpg").write_bytes(b"img-405-cover")
+
+    manifest = {
+        "311": [{"file": "311-1.jpg"}, {"file": "311-2.jpg"}],
+        "405": [{"file": "405-1.jpg"}],
+    }
+    manifest_file = tmp_path / "images.json"
+    manifest_file.write_text(json.dumps(manifest), encoding="utf-8")
+
+    session = FakeProductShopSession()
+    monkeypatch.setenv("PS_WS_KEY", "E" * 32)
+    monkeypatch.setattr(import_products.requests, "Session", lambda: session)
+
+    cli_args = [
+        "--products",
+        str(products_file),
+        "--images-manifest",
+        str(manifest_file),
+        "--images-dir",
+        str(images_dir),
+        "--shop-url",
+        "https://localhost",
+        "--insecure",
+    ]
+    with caplog.at_level(logging.INFO):
+        assert main(cli_args) == 0
+
+    assert session.verify is False
+    assert [name for _, name, _ in session._images["100"]] == ["311-1.jpg", "311-2.jpg"]
+    assert [name for _, name, _ in session._images["101"]] == ["405-1.jpg"]
+    assert "102" not in session._images
+    assert "created=3, updated=0, rejected=0, images_uploaded=3, images_skipped=0, elapsed=" in caplog.text
+
+    # Second run does not duplicate images
+    session.calls.clear()
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        assert main(cli_args) == 0
+
+    image_posts_rerun = [c for c in session.calls if c["method"] == "POST" and "/api/images/products/" in c["url"]]
+    assert len(image_posts_rerun) == 0
+    assert len(session._images["100"]) == 2
+    assert "created=0, updated=3, rejected=0, images_uploaded=0, images_skipped=3, elapsed=" in caplog.text
+
+    # Partial image recovery uploads only the missing tail
+    session._images["100"] = session._images["100"][:1]
+    session.calls.clear()
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        assert main(cli_args) == 0
+
+    assert [name for _, name, _ in session._images["100"]] == ["311-1.jpg", "311-2.jpg"]
+    assert "images_uploaded=1, images_skipped=2" in caplog.text
+
+
+def test_rejected_records_do_not_abort_valid_products_and_return_one(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bad_vat_none = dict(SAMPLE_PRODUCTS[1], vat_rate=None)
+    mixed_products = [SAMPLE_PRODUCTS[0], bad_vat_none]
+    products_file = tmp_path / "products.json"
+    products_file.write_text(json.dumps(mixed_products, ensure_ascii=False), encoding="utf-8")
+
+    session = FakeProductShopSession()
+    monkeypatch.setenv("PS_WS_KEY", "F" * 32)
+    monkeypatch.setattr(import_products.requests, "Session", lambda: session)
+
+    with caplog.at_level(logging.INFO):
+        exit_code = main(
+            ["--products", str(products_file), "--shop-url", "https://localhost", "--skip-images"]
+        )
+
+    assert exit_code == 1
+    assert "created=1, updated=0, rejected=1" in caplog.text
+    assert len(session._products) == 1
 
 
 def test_polish_slugify_and_fallback() -> None:
@@ -521,8 +696,9 @@ def test_error_body_logged_on_http_400(caplog: pytest.LogCaptureFixture) -> None
         def post(
             self,
             url: str,
-            data: bytes,
+            data: bytes | None = None,
             headers: dict[str, str] | None = None,
+            files: dict[str, Any] | None = None,
             timeout: int = 30,
         ) -> FakeResponse:
             body = b"<prestashop><errors><error><message>Bad product XML</message></error></errors></prestashop>"
@@ -530,11 +706,29 @@ def test_error_body_logged_on_http_400(caplog: pytest.LogCaptureFixture) -> None
 
     session = ErrorSession()
     with caplog.at_level(logging.ERROR):
-        with pytest.raises(requests.HTTPError):
-            import_products.import_products(session, "http://localhost:8080", SAMPLE_PRODUCTS[:1])
+        report = import_products.import_products(session, "https://localhost", SAMPLE_PRODUCTS[:1])
 
+    assert report["rejected"] == 1
+    assert report["created"] == 0
     assert "400" in caplog.text
     assert "Bad product XML" in caplog.text
+
+
+def test_ssl_verify_resolution_and_default_https_url(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    assert webservice_client.DEFAULT_SHOP_URL == "https://localhost"
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("PS_SSL_VERIFY=false\n", encoding="utf-8")
+    monkeypatch.delenv("PS_SSL_VERIFY", raising=False)
+    assert webservice_client.resolve_ssl_verify(env_path=env_file) is False
+
+    monkeypatch.setenv("PS_SSL_VERIFY", "/etc/ssl/custom-ca.pem")
+    assert webservice_client.resolve_ssl_verify(env_path=env_file) == "/etc/ssl/custom-ca.pem"
+    assert webservice_client.resolve_ssl_verify(env_path=env_file, insecure=True) is False
+    assert webservice_client.resolve_ssl_verify(env_path=env_file, ca_bundle="/tmp/ca.pem") == "/tmp/ca.pem"
+
+    monkeypatch.delenv("PS_SSL_VERIFY", raising=False)
+    assert webservice_client.resolve_ssl_verify(env_path=tmp_path / "missing.env") is True
 
 
 def test_env_fallback_precedence(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
