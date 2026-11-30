@@ -7,7 +7,7 @@ Projekt ma charakter edukacyjny i nie jest powiązany z właścicielem sklepu do
 ## Wersje
 
 - PrestaShop 8.2.8
-- Obraz Dockera `prestashop/prestashop:8.2.8-8.1-apache` z PHP 8.1
+- Obraz bazowy `prestashop/prestashop:8.2.8-8.1-apache` z PHP 8.1, z którego `shop/Dockerfile` buduje obraz sklepu dla `linux/amd64`
 - MariaDB 10.11 (obraz `mariadb:10.11`)
 - Mailpit 1.34.0 (obraz `axllent/mailpit:v1.34.0`)
 - nginx 1.30.6 (obraz `nginx:1.30.6`) jako proxy HTTPS
@@ -28,7 +28,7 @@ Potrzebny jest Docker z Docker Compose v2 w wersji 2.17 lub nowszej. Porty 80 i 
    docker compose -f deploy/compose.yaml up -d --wait
    ```
 
-Pierwsze uruchomienie pobiera obrazy i instaluje sklep po polsku bez kreatora, co może potrwać kilka minut. Komenda kończy się, gdy baza, sklep i proxy są gotowe. Przy pierwszym uruchomieniu proxy generuje certyfikat self-signed do wolumenu `proxy-certs`. Instalacja wgrywa też produkty demonstracyjne PrestaShop.
+Pierwsze uruchomienie pobiera obrazy, buduje obraz sklepu z `shop/Dockerfile` i instaluje sklep po polsku bez kreatora, co może potrwać kilka minut. Obraz sklepu powstaje dla `linux/amd64`, tak jak na klastrze w etapie 2. Na Macu z Apple Silicon sklep działa w emulacji, więc start trwa dłużej. Komenda kończy się, gdy baza, sklep i proxy są gotowe. Przy pierwszym uruchomieniu proxy generuje certyfikat self-signed do wolumenu `proxy-certs`. Instalacja wgrywa też produkty demonstracyjne PrestaShop.
 
 - Sklep: https://localhost
 - Panel administracyjny: `https://localhost/<PS_FOLDER_ADMIN>/`, logowanie wartościami `ADMIN_MAIL` i `ADMIN_PASSWD` z `deploy/.env`
@@ -42,24 +42,33 @@ Dane bazy i plików sklepu leżą w nazwanych wolumenach Dockera, a nie w katalo
 
 Sklep zainstalowany przed dodaniem proxy ma w bazie `localhost:8080` i wyłączone SSL, bo `PS_DOMAIN` i `PS_ENABLE_SSL` działają tylko przy pierwszej instalacji. Taki sklep wymaga jednorazowo `down -v` i ponownego kroku 2.
 
+Motyw potomny trzymamy w `shop/themes/`, a moduły własne w `shop/modules/`. Komenda z kroku 2 za każdym razem przebudowuje obraz sklepu, a przy każdym starcie kontenera skrypt `shop/init-scripts/10-copy-shop-files.sh` kopiuje te katalogi do wolumenu `shop-data` i nadpisuje ich poprzednią wersję. Po zmianie motywu wystarczy więc ponownie uruchomić komendę z kroku 2. Plik usunięty z repozytorium zostaje w wolumenie aż do `down -v`, a zmiany tych plików zrobione w panelu znikają przy następnym starcie.
+
 Cała poczta sklepu trafia do Mailpit i nigdy na prawdziwe adresy. Ustawienia SMTP zapisuje skrypt `deploy/init-scripts/configure-mail.sh` przy starcie kontenera sklepu, więc nie wyklikujemy ich ręcznie. Mailpit trzyma wiadomości tylko do restartu swojego kontenera, dlatego nie restartuj go między rejestracją konta a pokazaniem wiadomości powitalnej. Port 8025 na hoście musi być wolny.
-### Konfiguracja Webservice i import kategorii
 
-Gdy sklep jest uruchomiony, włącz Webservice API i zaimportuj drzewo kategorii (wymaga zależności z `scraper/requirements.txt`). Oba polecenia odczytują `PS_WS_KEY` (32 znaki alfanumeryczne) ze zmiennych środowiskowych powłoki - zapisz go w `deploy/.env` i wyeksportuj w powłoce (np. `export PS_WS_KEY=...`).
+### Konfiguracja Webservice i import danych
 
-1. Włącz Webservice i nadaj kluczowi uprawnienia do zasobu `categories` (`GET`, `POST`, `PUT`):
+Gdy sklep jest uruchomiony, włącz Webservice API i zaimportuj kategorie oraz produkty (skrypty Pythona wymagają zależności z `scraper/requirements.txt`). Wszystkie trzy polecenia czytają `PS_WS_KEY` (32 znaki alfanumeryczne), a skrypty importu także `PS_SHOP_URL` (domyślnie `http://localhost:8080`), najpierw ze zmiennych środowiskowych powłoki, a w razie ich braku bezpośrednio jako zwykły tekst z `deploy/.env` — lokalnie wystarczy więc zapisać klucz w `deploy/.env` bez ręcznego `export`.
+
+1. Włącz Webservice i nadaj kluczowi minimalne uprawnienia (`categories` i `products`: `GET`, `POST`, `PUT`; `stock_availables`: `GET`, `PUT`; `tax_rule_groups`, `tax_rules`, `taxes`: `GET`). Skrypt odrzuca klucze inne niż 32 znaki alfanumeryczne oraz przykładową wartość z `deploy/.env.example`:
 
    ```bash
    ./deploy/setup-webservice.sh
    ```
 
-2. Zaimportuj kategorie z `scraper-results/categories.json`:
+2. Zaimportuj kategorie z `scraper-results/categories.json` (obsługuje flagi `--categories` i `--shop-url`):
 
    ```bash
    python scraper/import_categories.py
    ```
 
-Skrypt `scraper/import_categories.py` używa `PS_WS_KEY` i opcjonalnie `PS_SHOP_URL` (domyślnie `http://localhost:8080`). Ścieżkę do pliku i adres sklepu można też podać flagami `--categories` i `--shop-url`. Oba polecenia są idempotentne i można je uruchamiać wielokrotnie.
+3. Zaimportuj produkty z `scraper-results/products.json` z cenami netto/VAT, wagą i stanami magazynowymi (obsługuje flagi `--products`, `--shop-url` i `--stock-seed`, domyślnie `42`):
+
+   ```bash
+   python scraper/import_products.py
+   ```
+
+Wszystkie trzy polecenia są idempotentne i można je uruchamiać wielokrotnie. Produkty są dopasowywane po polu `reference` (`DK-<id>`), a stany magazynowe są losowane deterministycznie w zakresie `0..10`.
 
 ## Struktura repozytorium
 
