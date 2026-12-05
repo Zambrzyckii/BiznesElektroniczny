@@ -52,27 +52,29 @@ Cała poczta sklepu trafia do Mailpit i nigdy na prawdziwe adresy. Ustawienia SM
 
 ### Konfiguracja Webservice i import danych
 
-Gdy sklep jest uruchomiony, włącz Webservice API i zaimportuj kategorie oraz produkty (skrypty Pythona wymagają zależności z `scraper/requirements.txt`). Wszystkie trzy polecenia czytają `PS_WS_KEY` (32 znaki alfanumeryczne), a skrypty importu także `PS_SHOP_URL` (domyślnie `http://localhost:8080`), najpierw ze zmiennych środowiskowych powłoki, a w razie ich braku bezpośrednio jako zwykły tekst z `deploy/.env` — lokalnie wystarczy więc zapisać klucz w `deploy/.env` bez ręcznego `export`.
+Gdy sklep jest uruchomiony, włącz Webservice API i zaimportuj kategorie, produkty oraz zdjęcia (skrypty Pythona wymagają zależności z `scraper/requirements.txt`). Wszystkie polecenia czytają `PS_WS_KEY` (32 znaki alfanumeryczne), a skrypty importu także `PS_SHOP_URL` (domyślnie `https://localhost`) i `PS_SSL_VERIFY` (w `deploy/.env.example` ustawione na `false` dla lokalnego certyfikatu self-signed na `localhost`; dla zdalnych hostów `PS_SSL_VERIFY=false` jest ignorowane, chyba że podasz `--insecure`, a `PS_SSL_VERIFY` akceptuje też `true` lub ścieżkę do pliku CA), najpierw ze zmiennych środowiskowych powłoki, a w razie ich braku bezpośrednio jako zwykły tekst z `deploy/.env` — lokalnie wystarczy więc zapisać je w `deploy/.env` bez ręcznego `export`.
 
-1. Włącz Webservice i nadaj kluczowi minimalne uprawnienia (`categories` i `products`: `GET`, `POST`, `PUT`; `stock_availables`: `GET`, `PUT`; `tax_rule_groups`, `tax_rules`, `taxes`: `GET`). Skrypt odrzuca klucze inne niż 32 znaki alfanumeryczne oraz przykładową wartość z `deploy/.env.example`:
+Jeśli masz już wcześniejszy plik `deploy/.env` (np. z `PS_SHOP_URL=http://localhost:8080`), przepisz z `deploy/.env.example` linie `PS_SHOP_URL` i `PS_SSL_VERIFY`, a następnie ponownie uruchom `./deploy/setup-webservice.sh`, aby dodać kluczowi uprawnienia `countries` i `images`.
+
+1. Włącz Webservice i nadaj kluczowi minimalne uprawnienia (`categories` i `products`: `GET`, `POST`, `PUT`; `images`: `GET`, `POST`; `stock_availables`: `GET`, `PUT`; `countries`, `tax_rule_groups`, `tax_rules`, `taxes`: `GET`). Skrypt odrzuca klucze inne niż 32 znaki alfanumeryczne oraz przykładową wartość z `deploy/.env.example`:
 
    ```bash
    ./deploy/setup-webservice.sh
    ```
 
-2. Zaimportuj kategorie z `scraper-results/categories.json` (obsługuje flagi `--categories` i `--shop-url`):
+2. Zaimportuj kategorie z `scraper-results/categories.json` (obsługuje flagi `--categories`, `--shop-url`, `--insecure` i `--ca-bundle`):
 
    ```bash
    python scraper/import_categories.py
    ```
 
-3. Zaimportuj produkty z `scraper-results/products.json` z cenami netto/VAT, wagą i stanami magazynowymi (obsługuje flagi `--products`, `--shop-url` i `--stock-seed`, domyślnie `42`):
+3. Przed importem ze zdjęciami rozpakuj archiwum `images.zip` z GitHub Releases do katalogu `scraper/images/` (albo wygeneruj je przez `python scraper/images.py`, albo użyj flagi `--skip-images`, żeby pominąć zdjęcia). Następnie zaimportuj produkty z `scraper-results/products.json` wraz ze zdjęciami według manifestu `scraper-results/images.json` (pierwsze zdjęcie produktu staje się zdjęciem głównym; obsługuje flagi `--products`, `--images-manifest`, `--images-dir`, `--skip-images`, `--shop-url`, `--stock-seed`, `--insecure` i `--ca-bundle`):
 
    ```bash
    python scraper/import_products.py
    ```
 
-Wszystkie trzy polecenia są idempotentne i można je uruchamiać wielokrotnie. Produkty są dopasowywane po polu `reference` (`DK-<id>`), a stany magazynowe są losowane deterministycznie w zakresie `0..10`.
+Wszystkie trzy polecenia są idempotentne i można je uruchamiać wielokrotnie (ponowne uruchomienie nie dubluje kategorii, produktów ani zdjęć). Produkty są dopasowywane po polu `reference` (`DK-<id>`), stany magazynowe są losowane deterministycznie w zakresie `0..10`, a na końcu skrypt wypisuje raport (`created`, `updated`, `rejected`, `images_uploaded`, `images_skipped`, `images_missing`) wraz z czasem wykonania. Liczniki `created` i `updated` obejmują zapisane produkty, `rejected` zlicza błędy walidacji oraz niepowodzenia zapisu stanu lub wysyłki zdjęć, a brakujące pliki zdjęć na dysku są logowane jako ostrzeżenia i zliczane osobno w `images_missing`.
 
 ## Ustawienia sklepu
 
