@@ -28,6 +28,8 @@ Potrzebny jest Docker z Docker Compose v2 w wersji 2.17 lub nowszej. Porty 80 i 
    docker compose -f deploy/compose.yaml up -d --wait
    ```
 
+   Po świeżej instalacji sklep ma ustawienia z repozytorium dopiero po `sh deploy/restore-settings.sh`, opisanym w podrozdziale "Jak odtworzyć ustawienia" sekcji "Ustawienia sklepu".
+
 Pierwsze uruchomienie pobiera obrazy, buduje obraz sklepu z `shop/Dockerfile` i instaluje sklep po polsku bez kreatora, co może potrwać kilka minut. Obraz sklepu powstaje dla `linux/amd64`, tak jak na klastrze w etapie 2. Na Macu z Apple Silicon sklep działa w emulacji, więc start trwa dłużej. Komenda kończy się, gdy baza, sklep i proxy są gotowe. Przy pierwszym uruchomieniu proxy generuje certyfikat self-signed do wolumenu `proxy-certs`. Instalacja wgrywa też produkty demonstracyjne PrestaShop.
 
 - Sklep: https://localhost
@@ -43,6 +45,8 @@ Dane bazy i plików sklepu leżą w nazwanych wolumenach Dockera, a nie w katalo
 Sklep zainstalowany przed dodaniem proxy ma w bazie `localhost:8080` i wyłączone SSL, bo `PS_DOMAIN` i `PS_ENABLE_SSL` działają tylko przy pierwszej instalacji. Taki sklep wymaga jednorazowo `down -v` i ponownego kroku 2.
 
 Motyw potomny trzymamy w `shop/themes/`, a moduły własne w `shop/modules/`. Komenda z kroku 2 za każdym razem przebudowuje obraz sklepu, a przy każdym starcie kontenera skrypt `shop/init-scripts/10-copy-shop-files.sh` kopiuje te katalogi do wolumenu `shop-data` i nadpisuje ich poprzednią wersję. Po zmianie motywu wystarczy więc ponownie uruchomić komendę z kroku 2. Plik usunięty z repozytorium zostaje w wolumenie aż do `down -v`, a zmiany tych plików zrobione w panelu znikają przy następnym starcie.
+
+Motyw potomny `dobrakaloria` dziedziczy po motywie Classic, którego plików nie zmieniamy. Przy każdym starcie kontenera skrypt `shop/init-scripts/20-enable-theme.sh` sprawdza w bazie aktywny motyw i włącza `dobrakaloria` tylko wtedy, gdy aktywny jest inny. Po pierwszym uruchomieniu z czystego klona sklep działa więc już na motywie potomnym. Tekst i link baneru na stronie głównej oraz nazwę jego obrazu zmieniamy w jednym pliku `shop/themes/dobrakaloria/templates/index.tpl`, a sam obraz leży w `shop/themes/dobrakaloria/assets/img/`. Po zmianie wystarczy ponownie uruchomić komendę z kroku 2. Link baneru ma stały identyfikator `homepage-banner`, po którym w etapie 2 mierzymy kliknięcia w GA4, dlatego go nie zmieniamy. Zmiana `shop/themes/dobrakaloria/config/theme.yml` nie trafia do działającego sklepu, bo PrestaShop czyta kopię tego pliku zapisaną w wolumenie. Działa dopiero po `down -v`.
 
 Cała poczta sklepu trafia do Mailpit i nigdy na prawdziwe adresy. Ustawienia SMTP zapisuje skrypt `deploy/init-scripts/configure-mail.sh` przy starcie kontenera sklepu, więc nie wyklikujemy ich ręcznie. Mailpit trzyma wiadomości tylko do restartu swojego kontenera, dlatego nie restartuj go między rejestracją konta a pokazaniem wiadomości powitalnej. Port 8025 na hoście musi być wolny.
 
@@ -71,6 +75,75 @@ Jeśli masz już wcześniejszy plik `deploy/.env` (np. z `PS_SHOP_URL=http://loc
    ```
 
 Wszystkie trzy polecenia są idempotentne i można je uruchamiać wielokrotnie (ponowne uruchomienie nie dubluje kategorii, produktów ani zdjęć). Produkty są dopasowywane po polu `reference` (`DK-<id>`), stany magazynowe są losowane deterministycznie w zakresie `0..10`, a na końcu skrypt wypisuje raport (`created`, `updated`, `rejected`, `images_uploaded`, `images_skipped`, `images_missing`) wraz z czasem wykonania. Liczniki `created` i `updated` obejmują zapisane produkty, `rejected` zlicza błędy walidacji oraz niepowodzenia zapisu stanu lub wysyłki zdjęć, a brakujące pliki zdjęć na dysku są logowane jako ostrzeżenia i zliczane osobno w `images_missing`.
+
+## Ustawienia sklepu
+
+Ustawienia z "Listy ustawień" w `docs/adr/0006-settings-versioning.md` leżą w repozytorium, w katalogu `deploy/settings/`. Eksport zapisuje je do plików, a odtwarzanie wgrywa je z powrotem do sklepu.
+
+| Plik w `deploy/settings/` | Zawartość |
+|---|---|
+| `tables.txt` | Lista tabel w migawce. Jest listą dozwolonych pozycji, ręcznie edytowaną |
+| `config-keys.txt` | Lista kluczy konfiguracji. Jest listą dozwolonych pozycji, ręcznie edytowaną |
+| `snapshot.sql` | Migawka tabel z `tables.txt`, wiersz po wierszu, z opróżnieniem każdej tabeli przed wstawieniem |
+| `config.tsv` | Wartości kluczy z `config-keys.txt`, a dla wartości per język także kod języka |
+| `modules.tsv` | Nazwy modułów i ich stan, włączony lub wyłączony |
+| `hook-positions.sql` | Pozycje modułów w hakach, zapisane przez nazwy modułów i haków |
+| `payment-restrictions.sql` | Ograniczenia płatności według przewoźników, krajów i walut, zapisane przez nazwę modułu |
+| `carrier-logos/` | Pliki logo przewoźników, które odpowiadają identyfikatorom z migawki |
+
+Motywu nie ma w eksporcie. Włącza go skrypt startowy `shop/init-scripts/20-enable-theme.sh` przy każdym starcie kontenera, a `restore-settings.sh` uruchomiony po nim nadpisałby go wartością z eksportu.
+
+Nowa tabela albo nowy klucz trafia do `tables.txt` lub `config-keys.txt` w tym samym PR, po sprawdzeniu, że nie zawiera danych osobowych ani sekretu. Eksport zapisuje tylko pozycje z "Listy ustawień" w ADR 0006, więc nie zawiera danych klientów, haseł, kluczy API ani wartości z `deploy/.env`. Klucz, który ustawia skrypt startowy z `deploy/init-scripts/` (mechanizm "Skrypt startowy" w ADR 0006), nie trafia na listę, bo `restore-settings.sh` działa po skrypcie i nadpisałby jego wartość starszą z eksportu.
+
+### Kiedy eksportować
+
+Po każdej zmianie ustawienia z listy. Konfigurujesz sklep na stosie odbudowanym z aktualnego `main`, a potem eksportujesz. Zawsze eksportujesz wszystko, nigdy jeden obszar. Zasady opisuje ADR 0006, sekcja "Jak zapisujemy zmiany ustawień".
+
+### Jak eksportować
+
+1. Zacznij od świeżego stosu z aktualnego `main`. Usuń stos razem z wolumenami, uruchom go ponownie jak w kroku 2 sekcji "Uruchomienie" i odtwórz ustawienia. Opcja `-v` usuwa wszystkie dane sklepu w tym stosie.
+
+   ```bash
+   docker compose -f deploy/compose.yaml down -v
+   docker compose -f deploy/compose.yaml up -d --wait
+   sh deploy/restore-settings.sh
+   ```
+
+   Dopiero potem zmień ustawienia w panelu.
+2. Z katalogu głównego repozytorium uruchom eksport.
+
+   ```bash
+   sh deploy/export-settings.sh
+   ```
+
+3. Obejrzyj zmiany.
+
+   ```bash
+   git diff deploy/settings
+   ```
+
+   Jeśli w diffie jest zmieniona tabela spoza Twojego obszaru, wyeksportuj ponownie ze stosu odtworzonego z `main`.
+4. Przed commitem sprawdź katalog gitleaksem. W wersji 8.19 i nowszych użyj `gitleaks dir deploy/settings`, w starszych `gitleaks detect --no-git --source deploy/settings`.
+
+Eksport przerywa się z błędem, jeśli któryś klucz z listy ma wartość ustawioną dla jednego sklepu albo grupy sklepów, bo wtedy nie trafiłby do pliku.
+
+### Jak odtworzyć ustawienia
+
+Na działającym stosie uruchom odtwarzanie.
+
+```bash
+sh deploy/restore-settings.sh
+```
+
+Robisz to po pierwszej instalacji, po `down -v` i po awarii. Tabele z `snapshot.sql` są opróżniane i wypełniane od nowa, a pozycje w hakach i ograniczenia płatności sklepu o id 1 są usuwane i wgrywane z plików. Klucz z `config-keys.txt` jest ustawiany tylko wtedy, gdy ma wiersz w `config.tsv`. Eksport pomija klucze bez wiersza i z wartością NULL, więc taki klucz zachowuje na docelowym stosie swoją bieżącą wartość. Trwa kilka minut, bo każdy klucz ustawia osobne wywołanie `bin/console`. Skrypt włącza motyw, instaluje i włącza albo wyłącza moduły, wgrywa migawkę, zastępuje wszystkie logo przewoźników w sklepie plikami z repozytorium, ustawia klucze, wgrywa pozycje w hakach i ograniczenia płatności, a na końcu czyści cache. Nigdy nie odinstalowuje modułów. Żeby wyłączyć moduł, wyłącz go w sklepie i wyeksportuj ponownie. Moduł zainstalowany tylko na docelowym stosie, którego nie ma w `modules.tsv`, nie jest odinstalowywany ani wyłączany, ale traci pozycje w hakach, bo odtwarzanie usuwa wszystkie wiersze `ps_hook_module` sklepu przed wgraniem zapisanych. Ponowny eksport pokaże taki moduł w `modules.tsv`.
+
+Po odtworzeniu sprawdź wynik. Uruchom eksport jeszcze raz, a potem `git status --porcelain deploy/settings`. Puste wyjście oznacza, że sklep ma ustawienia z repozytorium. Samo `git diff` pomija pliki nieśledzone, więc nie wykryłoby logo przewoźnika, którego brakuje w repozytorium.
+
+### Wymagania
+
+- Działający stos z `deploy/compose.yaml` i plik `deploy/.env`.
+- Powłoka POSIX `sh`, czyli Linux, macOS albo WSL.
+- Skrypty same przechodzą do katalogu `deploy/`. Przy nazwie stosu innej niż domyślna ustaw najpierw `COMPOSE_PROJECT_NAME`.
 
 ## Struktura repozytorium
 
