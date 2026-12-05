@@ -40,7 +40,7 @@ services:
       - ./init-scripts/configure-mail.sh:/tmp/init-scripts/configure-mail.sh:ro,z
       - ./init-scripts/configure-locale.sh:/tmp/init-scripts/configure-locale.sh:ro,z
       - ./init-scripts/configure-payments.sh:/tmp/init-scripts/configure-payments.sh:ro,z
-      - ./shop-https.conf:/etc/apache2/conf-enabled/shop-https.conf:ro
+      - ./shop-https.conf:/etc/apache2/conf-enabled/shop-https.conf:ro,z
     healthcheck:
       test: ["CMD-SHELL", "test ! -d /var/www/html/install && curl -fs -o /dev/null http://localhost/"]
       start_period: 10m
@@ -68,7 +68,7 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      - ./proxy.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./proxy.conf:/etc/nginx/conf.d/default.conf:ro,z
       - proxy-certs:/etc/nginx/certs
 
   mailpit:

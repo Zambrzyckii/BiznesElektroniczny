@@ -28,6 +28,8 @@ Potrzebny jest Docker z Docker Compose v2 w wersji 2.17 lub nowszej. Porty 80 i 
    docker compose -f deploy/compose.yaml up -d --wait
    ```
 
+   Po świeżej instalacji sklep ma ustawienia z repozytorium dopiero po `sh deploy/restore-settings.sh`, opisanym w podrozdziale "Jak odtworzyć ustawienia" sekcji "Ustawienia sklepu".
+
 Pierwsze uruchomienie pobiera obrazy, buduje obraz sklepu z `shop/Dockerfile` i instaluje sklep po polsku bez kreatora, co może potrwać kilka minut. Obraz sklepu powstaje dla `linux/amd64`, tak jak na klastrze w etapie 2. Na Macu z Apple Silicon sklep działa w emulacji, więc start trwa dłużej. Komenda kończy się, gdy baza, sklep i proxy są gotowe. Przy pierwszym uruchomieniu proxy generuje certyfikat self-signed do wolumenu `proxy-certs`. Instalacja wgrywa też produkty demonstracyjne PrestaShop.
 
 - Sklep: https://localhost
@@ -50,27 +52,98 @@ Cała poczta sklepu trafia do Mailpit i nigdy na prawdziwe adresy. Ustawienia SM
 
 ### Konfiguracja Webservice i import danych
 
-Gdy sklep jest uruchomiony, włącz Webservice API i zaimportuj kategorie oraz produkty (skrypty Pythona wymagają zależności z `scraper/requirements.txt`). Wszystkie trzy polecenia czytają `PS_WS_KEY` (32 znaki alfanumeryczne), a skrypty importu także `PS_SHOP_URL` (domyślnie `http://localhost:8080`), najpierw ze zmiennych środowiskowych powłoki, a w razie ich braku bezpośrednio jako zwykły tekst z `deploy/.env` — lokalnie wystarczy więc zapisać klucz w `deploy/.env` bez ręcznego `export`.
+Gdy sklep jest uruchomiony, włącz Webservice API i zaimportuj kategorie, produkty oraz zdjęcia (skrypty Pythona wymagają zależności z `scraper/requirements.txt`). Wszystkie polecenia czytają `PS_WS_KEY` (32 znaki alfanumeryczne), a skrypty importu także `PS_SHOP_URL` (domyślnie `https://localhost`) i `PS_SSL_VERIFY` (w `deploy/.env.example` ustawione na `false` dla lokalnego certyfikatu self-signed na `localhost`; dla zdalnych hostów `PS_SSL_VERIFY=false` jest ignorowane, chyba że podasz `--insecure`, a `PS_SSL_VERIFY` akceptuje też `true` lub ścieżkę do pliku CA), najpierw ze zmiennych środowiskowych powłoki, a w razie ich braku bezpośrednio jako zwykły tekst z `deploy/.env` — lokalnie wystarczy więc zapisać je w `deploy/.env` bez ręcznego `export`.
 
-1. Włącz Webservice i nadaj kluczowi minimalne uprawnienia (`categories` i `products`: `GET`, `POST`, `PUT`; `stock_availables`: `GET`, `PUT`; `tax_rule_groups`, `tax_rules`, `taxes`: `GET`). Skrypt odrzuca klucze inne niż 32 znaki alfanumeryczne oraz przykładową wartość z `deploy/.env.example`:
+Jeśli masz już wcześniejszy plik `deploy/.env` (np. z `PS_SHOP_URL=http://localhost:8080`), przepisz z `deploy/.env.example` linie `PS_SHOP_URL` i `PS_SSL_VERIFY`, a następnie ponownie uruchom `./deploy/setup-webservice.sh`, aby dodać kluczowi uprawnienia `countries` i `images`.
+
+1. Włącz Webservice i nadaj kluczowi minimalne uprawnienia (`categories` i `products`: `GET`, `POST`, `PUT`; `images`: `GET`, `POST`; `stock_availables`: `GET`, `PUT`; `countries`, `tax_rule_groups`, `tax_rules`, `taxes`: `GET`). Skrypt odrzuca klucze inne niż 32 znaki alfanumeryczne oraz przykładową wartość z `deploy/.env.example`:
 
    ```bash
    ./deploy/setup-webservice.sh
    ```
 
-2. Zaimportuj kategorie z `scraper-results/categories.json` (obsługuje flagi `--categories` i `--shop-url`):
+2. Zaimportuj kategorie z `scraper-results/categories.json` (obsługuje flagi `--categories`, `--shop-url`, `--insecure` i `--ca-bundle`):
 
    ```bash
    python scraper/import_categories.py
    ```
 
-3. Zaimportuj produkty z `scraper-results/products.json` z cenami netto/VAT, wagą i stanami magazynowymi (obsługuje flagi `--products`, `--shop-url` i `--stock-seed`, domyślnie `42`):
+3. Przed importem ze zdjęciami rozpakuj archiwum `images.zip` z GitHub Releases do katalogu `scraper/images/` (albo wygeneruj je przez `python scraper/images.py`, albo użyj flagi `--skip-images`, żeby pominąć zdjęcia). Następnie zaimportuj produkty z `scraper-results/products.json` wraz ze zdjęciami według manifestu `scraper-results/images.json` (pierwsze zdjęcie produktu staje się zdjęciem głównym; obsługuje flagi `--products`, `--images-manifest`, `--images-dir`, `--skip-images`, `--shop-url`, `--stock-seed`, `--insecure` i `--ca-bundle`):
 
    ```bash
    python scraper/import_products.py
    ```
 
-Wszystkie trzy polecenia są idempotentne i można je uruchamiać wielokrotnie. Produkty są dopasowywane po polu `reference` (`DK-<id>`), a stany magazynowe są losowane deterministycznie w zakresie `0..10`.
+Wszystkie trzy polecenia są idempotentne i można je uruchamiać wielokrotnie (ponowne uruchomienie nie dubluje kategorii, produktów ani zdjęć). Produkty są dopasowywane po polu `reference` (`DK-<id>`), stany magazynowe są losowane deterministycznie w zakresie `0..10`, a na końcu skrypt wypisuje raport (`created`, `updated`, `rejected`, `images_uploaded`, `images_skipped`, `images_missing`) wraz z czasem wykonania. Liczniki `created` i `updated` obejmują zapisane produkty, `rejected` zlicza błędy walidacji oraz niepowodzenia zapisu stanu lub wysyłki zdjęć, a brakujące pliki zdjęć na dysku są logowane jako ostrzeżenia i zliczane osobno w `images_missing`.
+
+## Ustawienia sklepu
+
+Ustawienia z "Listy ustawień" w `docs/adr/0006-settings-versioning.md` leżą w repozytorium, w katalogu `deploy/settings/`. Eksport zapisuje je do plików, a odtwarzanie wgrywa je z powrotem do sklepu.
+
+| Plik w `deploy/settings/` | Zawartość |
+|---|---|
+| `tables.txt` | Lista tabel w migawce. Jest listą dozwolonych pozycji, ręcznie edytowaną |
+| `config-keys.txt` | Lista kluczy konfiguracji. Jest listą dozwolonych pozycji, ręcznie edytowaną |
+| `snapshot.sql` | Migawka tabel z `tables.txt`, wiersz po wierszu, z opróżnieniem każdej tabeli przed wstawieniem |
+| `config.tsv` | Wartości kluczy z `config-keys.txt`, a dla wartości per język także kod języka |
+| `modules.tsv` | Nazwy modułów i ich stan, włączony lub wyłączony |
+| `hook-positions.sql` | Pozycje modułów w hakach, zapisane przez nazwy modułów i haków |
+| `payment-restrictions.sql` | Ograniczenia płatności według przewoźników, krajów i walut, zapisane przez nazwę modułu |
+| `carrier-logos/` | Pliki logo przewoźników, które odpowiadają identyfikatorom z migawki |
+
+Motywu nie ma w eksporcie. Włącza go skrypt startowy `shop/init-scripts/20-enable-theme.sh` przy każdym starcie kontenera, a `restore-settings.sh` uruchomiony po nim nadpisałby go wartością z eksportu.
+
+Nowa tabela albo nowy klucz trafia do `tables.txt` lub `config-keys.txt` w tym samym PR, po sprawdzeniu, że nie zawiera danych osobowych ani sekretu. Eksport zapisuje tylko pozycje z "Listy ustawień" w ADR 0006, więc nie zawiera danych klientów, haseł, kluczy API ani wartości z `deploy/.env`. Klucz, który ustawia skrypt startowy z `deploy/init-scripts/` (mechanizm "Skrypt startowy" w ADR 0006), nie trafia na listę, bo `restore-settings.sh` działa po skrypcie i nadpisałby jego wartość starszą z eksportu.
+
+### Kiedy eksportować
+
+Po każdej zmianie ustawienia z listy. Konfigurujesz sklep na stosie odbudowanym z aktualnego `main`, a potem eksportujesz. Zawsze eksportujesz wszystko, nigdy jeden obszar. Zasady opisuje ADR 0006, sekcja "Jak zapisujemy zmiany ustawień".
+
+### Jak eksportować
+
+1. Zacznij od świeżego stosu z aktualnego `main`. Usuń stos razem z wolumenami, uruchom go ponownie jak w kroku 2 sekcji "Uruchomienie" i odtwórz ustawienia. Opcja `-v` usuwa wszystkie dane sklepu w tym stosie.
+
+   ```bash
+   docker compose -f deploy/compose.yaml down -v
+   docker compose -f deploy/compose.yaml up -d --wait
+   sh deploy/restore-settings.sh
+   ```
+
+   Dopiero potem zmień ustawienia w panelu.
+2. Z katalogu głównego repozytorium uruchom eksport.
+
+   ```bash
+   sh deploy/export-settings.sh
+   ```
+
+3. Obejrzyj zmiany.
+
+   ```bash
+   git diff deploy/settings
+   ```
+
+   Jeśli w diffie jest zmieniona tabela spoza Twojego obszaru, wyeksportuj ponownie ze stosu odtworzonego z `main`.
+4. Przed commitem sprawdź katalog gitleaksem. W wersji 8.19 i nowszych użyj `gitleaks dir deploy/settings`, w starszych `gitleaks detect --no-git --source deploy/settings`.
+
+Eksport przerywa się z błędem, jeśli któryś klucz z listy ma wartość ustawioną dla jednego sklepu albo grupy sklepów, bo wtedy nie trafiłby do pliku.
+
+### Jak odtworzyć ustawienia
+
+Na działającym stosie uruchom odtwarzanie.
+
+```bash
+sh deploy/restore-settings.sh
+```
+
+Robisz to po pierwszej instalacji, po `down -v` i po awarii. Tabele z `snapshot.sql` są opróżniane i wypełniane od nowa, a pozycje w hakach i ograniczenia płatności sklepu o id 1 są usuwane i wgrywane z plików. Klucz z `config-keys.txt` jest ustawiany tylko wtedy, gdy ma wiersz w `config.tsv`. Eksport pomija klucze bez wiersza i z wartością NULL, więc taki klucz zachowuje na docelowym stosie swoją bieżącą wartość. Trwa kilka minut, bo każdy klucz ustawia osobne wywołanie `bin/console`. Skrypt włącza motyw, instaluje i włącza albo wyłącza moduły, wgrywa migawkę, zastępuje wszystkie logo przewoźników w sklepie plikami z repozytorium, ustawia klucze, wgrywa pozycje w hakach i ograniczenia płatności, a na końcu czyści cache. Nigdy nie odinstalowuje modułów. Żeby wyłączyć moduł, wyłącz go w sklepie i wyeksportuj ponownie. Moduł zainstalowany tylko na docelowym stosie, którego nie ma w `modules.tsv`, nie jest odinstalowywany ani wyłączany, ale traci pozycje w hakach, bo odtwarzanie usuwa wszystkie wiersze `ps_hook_module` sklepu przed wgraniem zapisanych. Ponowny eksport pokaże taki moduł w `modules.tsv`.
+
+Po odtworzeniu sprawdź wynik. Uruchom eksport jeszcze raz, a potem `git status --porcelain deploy/settings`. Puste wyjście oznacza, że sklep ma ustawienia z repozytorium. Samo `git diff` pomija pliki nieśledzone, więc nie wykryłoby logo przewoźnika, którego brakuje w repozytorium.
+
+### Wymagania
+
+- Działający stos z `deploy/compose.yaml` i plik `deploy/.env`.
+- Powłoka POSIX `sh`, czyli Linux, macOS albo WSL.
+- Skrypty same przechodzą do katalogu `deploy/`. Przy nazwie stosu innej niż domyślna ustaw najpierw `COMPOSE_PROJECT_NAME`.
 
 ## Struktura repozytorium
 
