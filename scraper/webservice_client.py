@@ -8,14 +8,15 @@ import re
 import unicodedata
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from urllib.parse import urlparse
 
 import requests
-import urllib3
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_SHOP_URL = "https://localhost"
 DEFAULT_ENV_PATH = Path(__file__).resolve().parent.parent / "deploy" / ".env"
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 def read_env_value(env_path: Path, key: str) -> str:
@@ -68,10 +69,18 @@ def parse_ssl_verify(value: str | None) -> bool | str:
     return text
 
 
+def _extract_host(shop_url: str | None) -> str:
+    """Return lowercased hostname extracted from shop_url, or empty string."""
+    if not shop_url:
+        return ""
+    return (urlparse(shop_url).hostname or "").lower()
+
+
 def resolve_ssl_verify(
     env_path: Path = DEFAULT_ENV_PATH,
     insecure: bool = False,
     ca_bundle: str | None = None,
+    shop_url: str | None = None,
 ) -> bool | str:
     """Resolve TLS verification setting with CLI > os.environ > env_path > True precedence."""
     if insecure:
@@ -82,16 +91,30 @@ def resolve_ssl_verify(
     raw = os.environ.get("PS_SSL_VERIFY", "").strip()
     if not raw:
         raw = read_env_value(env_path, "PS_SSL_VERIFY").strip()
-    return parse_ssl_verify(raw)
+    verify = parse_ssl_verify(raw)
+    if verify is False and shop_url:
+        host = _extract_host(shop_url)
+        if host and host not in LOCAL_HOSTS:
+            logger.warning(
+                "Ignoring PS_SSL_VERIFY=false for non-local host %s; pass --insecure to override",
+                host,
+            )
+            return True
+    return verify
 
 
-def create_ws_session(ws_key: str, verify_ssl: bool | str = True) -> requests.Session:
+def create_ws_session(
+    ws_key: str,
+    verify_ssl: bool | str = True,
+    shop_url: str | None = None,
+) -> requests.Session:
     """Create a configured requests.Session for the PrestaShop Webservice API."""
     session = requests.Session()
     session.auth = (ws_key, "")
     session.verify = verify_ssl
     if verify_ssl is False:
-        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+        host = _extract_host(shop_url) or shop_url or "unknown host"
+        logger.warning("TLS certificate verification is disabled for %s", host)
     return session
 
 

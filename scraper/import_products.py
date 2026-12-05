@@ -396,23 +396,32 @@ def resolve_product_image_paths(
     product: dict[str, Any],
     images_manifest: dict[str, list[dict[str, Any]]],
     images_dir: Path,
-) -> list[Path]:
-    """Resolve ordered local image paths for a product and verify each file exists."""
+) -> tuple[list[Path], list[Path]]:
+    """Resolve ordered local image paths for a product into (existing, missing) lists."""
+    ref = product_reference(product)
     entries = images_manifest.get(str(product["id"]), [])
-    paths: list[Path] = []
+    if not entries:
+        logger.warning("No images listed in manifest for %s", ref)
+        return [], []
+
+    existing: list[Path] = []
+    missing: list[Path] = []
     for entry in entries:
         filename = entry["file"]
         img_path = images_dir / filename
-        if not img_path.is_file():
-            raise FileNotFoundError(f"Image file not found for {product_reference(product)}: {img_path}")
-        paths.append(img_path)
-    return paths
+        if img_path.is_file():
+            existing.append(img_path)
+        else:
+            logger.warning("Image file not found for %s: %s", ref, img_path)
+            missing.append(img_path)
+    return existing, missing
 
 
 def _sync_product_images(
     session: requests.Session,
     base_url: str,
     product_id: str,
+    ref: str,
     image_paths: list[Path],
     timeout: int,
 ) -> tuple[int, int]:
@@ -427,8 +436,26 @@ def _sync_product_images(
         raise_for_status_with_body(list_resp)
         existing_count = len(parse_existing_product_image_ids(list_resp.content))
 
-    if existing_count >= len(image_paths):
+    if existing_count > len(image_paths):
+        logger.warning(
+            "Product %s has more images in PrestaShop (%d) than in manifest (%d); skipping upload",
+            ref,
+            existing_count,
+            len(image_paths),
+        )
         return 0, len(image_paths)
+
+    if existing_count == len(image_paths):
+        return 0, len(image_paths)
+
+    if existing_count > 0:
+        logger.warning(
+            "Product %s already has %d/%d images in PrestaShop; uploading remaining %d by count",
+            ref,
+            existing_count,
+            len(image_paths),
+            len(image_paths) - existing_count,
+        )
 
     uploaded = 0
     for img_path in image_paths[existing_count:]:
@@ -449,9 +476,7 @@ def _validate_product_record(
     vat_map: dict[int, str],
     home_id: str,
     categories_map: dict[tuple[str, str], str],
-    images_manifest: dict[str, list[dict[str, Any]]] | None,
-    images_dir: Path | None,
-) -> tuple[str, str, str, list[str], list[Path]]:
+) -> tuple[str, str, str, list[str]]:
     """Validate a single product record before writing to PrestaShop."""
     if not isinstance(product, dict):
         raise ValueError(f"Product entry must be a JSON object, got {type(product).__name__}")
@@ -474,11 +499,7 @@ def _validate_product_record(
         raise ValueError(f"No active tax rules group found for VAT rate {vat_rate}% ({ref})")
 
     default_cat_id, category_ids = resolve_product_categories(product, home_id, categories_map)
-    image_paths: list[Path] = []
-    if images_manifest is not None and images_dir is not None:
-        image_paths = resolve_product_image_paths(product, images_manifest, images_dir)
-
-    return ref, tax_group_id, default_cat_id, category_ids, image_paths
+    return ref, tax_group_id, default_cat_id, category_ids
 
 
 def import_products(
@@ -532,6 +553,7 @@ def import_products(
     rejected = 0
     images_uploaded = 0
     images_skipped = 0
+    images_missing = 0
 
     for product in products:
         label = (
@@ -540,13 +562,11 @@ def import_products(
             else "<unknown>"
         )
         try:
-            ref, tax_group_id, default_cat_id, category_ids, image_paths = _validate_product_record(
+            ref, tax_group_id, default_cat_id, category_ids = _validate_product_record(
                 product,
                 vat_map,
                 home_id,
                 categories_map,
-                images_manifest,
-                images_dir,
             )
             existing_id = existing_products.get(ref)
 
@@ -562,7 +582,7 @@ def import_products(
                 )
                 raise_for_status_with_body(put_resp)
                 product_id = existing_id
-                was_created = False
+                updated += 1
             else:
                 payload = build_product_xml(blank_xml, product, tax_group_id, default_cat_id, category_ids)
                 post_resp = session.post(
@@ -577,31 +597,31 @@ def import_products(
                 if not product_id:
                     raise ValueError(f"Missing ./product/id in POST response for {ref}")
                 existing_products[ref] = product_id
-                was_created = True
+                created += 1
 
             _update_stock_available(session, base_url, product_id, stock_quantities[ref], timeout)
 
-            if image_paths:
-                uploaded, skipped = _sync_product_images(session, base_url, product_id, image_paths, timeout)
-                images_uploaded += uploaded
-                images_skipped += skipped
-
-            if was_created:
-                created += 1
-            else:
-                updated += 1
+            if images_manifest is not None and images_dir is not None:
+                image_paths, missing_paths = resolve_product_image_paths(product, images_manifest, images_dir)
+                images_missing += len(missing_paths)
+                if image_paths:
+                    uploaded, skipped = _sync_product_images(session, base_url, product_id, ref, image_paths, timeout)
+                    images_uploaded += uploaded
+                    images_skipped += skipped
         except (requests.RequestException, OSError, ET.ParseError, ValueError, TypeError, KeyError) as exc:
             logger.error("Rejected product %s: %s", label, exc)
             rejected += 1
 
     elapsed_seconds = round(time.monotonic() - started_at, 2)
     logger.info(
-        "Import report: created=%d, updated=%d, rejected=%d, images_uploaded=%d, images_skipped=%d, elapsed=%.2fs",
+        "Import report: created=%d, updated=%d, rejected=%d, "
+        "images_uploaded=%d, images_skipped=%d, images_missing=%d, elapsed=%.2fs",
         created,
         updated,
         rejected,
         images_uploaded,
         images_skipped,
+        images_missing,
         elapsed_seconds,
     )
     return {
@@ -610,6 +630,7 @@ def import_products(
         "rejected": rejected,
         "images_uploaded": images_uploaded,
         "images_skipped": images_skipped,
+        "images_missing": images_missing,
         "elapsed_seconds": elapsed_seconds,
     }
 
@@ -670,7 +691,7 @@ def main(argv: list[str] | None = None) -> int:
         logger.error("PS_WS_KEY is required (set in environment or deploy/.env)")
         return 1
 
-    verify_ssl = resolve_ssl_verify(insecure=args.insecure, ca_bundle=args.ca_bundle)
+    verify_ssl = resolve_ssl_verify(insecure=args.insecure, ca_bundle=args.ca_bundle, shop_url=shop_url)
 
     try:
         products = json.loads(args.products.read_text(encoding="utf-8"))
@@ -680,7 +701,7 @@ def main(argv: list[str] | None = None) -> int:
             images_manifest = json.loads(args.images_manifest.read_text(encoding="utf-8"))
             images_dir = args.images_dir
 
-        with create_ws_session(ws_key, verify_ssl=verify_ssl) as session:
+        with create_ws_session(ws_key, verify_ssl=verify_ssl, shop_url=shop_url) as session:
             report = import_products(
                 session,
                 shop_url,

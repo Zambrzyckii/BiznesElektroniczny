@@ -638,7 +638,11 @@ def test_image_upload_order_idempotency_and_report_logging(
     assert [name for _, name, _ in session._images["100"]] == ["311-1.jpg", "311-2.jpg"]
     assert [name for _, name, _ in session._images["101"]] == ["405-1.jpg"]
     assert "102" not in session._images
-    assert "created=3, updated=0, rejected=0, images_uploaded=3, images_skipped=0, elapsed=" in caplog.text
+    assert "No images listed in manifest for DK-500" in caplog.text
+    assert (
+        "created=3, updated=0, rejected=0, images_uploaded=3, images_skipped=0, images_missing=0, elapsed="
+        in caplog.text
+    )
 
     # Second run does not duplicate images
     session.calls.clear()
@@ -649,9 +653,12 @@ def test_image_upload_order_idempotency_and_report_logging(
     image_posts_rerun = [c for c in session.calls if c["method"] == "POST" and "/api/images/products/" in c["url"]]
     assert len(image_posts_rerun) == 0
     assert len(session._images["100"]) == 2
-    assert "created=0, updated=3, rejected=0, images_uploaded=0, images_skipped=3, elapsed=" in caplog.text
+    assert (
+        "created=0, updated=3, rejected=0, images_uploaded=0, images_skipped=3, images_missing=0, elapsed="
+        in caplog.text
+    )
 
-    # Partial image recovery uploads only the missing tail
+    # Partial image recovery uploads only the missing tail and logs a warning
     session._images["100"] = session._images["100"][:1]
     session.calls.clear()
     caplog.clear()
@@ -659,7 +666,107 @@ def test_image_upload_order_idempotency_and_report_logging(
         assert main(cli_args) == 0
 
     assert [name for _, name, _ in session._images["100"]] == ["311-1.jpg", "311-2.jpg"]
-    assert "images_uploaded=1, images_skipped=2" in caplog.text
+    assert "already has 1/2 images in PrestaShop" in caplog.text
+    assert "images_uploaded=1, images_skipped=2, images_missing=0" in caplog.text
+
+
+def test_missing_image_files_keep_product_and_count_missing_images(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    products_file = tmp_path / "products.json"
+    products_file.write_text(json.dumps(SAMPLE_PRODUCTS[:1], ensure_ascii=False), encoding="utf-8")
+
+    images_dir = tmp_path / "images"
+    images_dir.mkdir()
+    (images_dir / "311-1.jpg").write_bytes(b"img-311-cover")
+
+    manifest = {"311": [{"file": "311-1.jpg"}, {"file": "311-2.jpg"}]}
+    manifest_file = tmp_path / "images.json"
+    manifest_file.write_text(json.dumps(manifest), encoding="utf-8")
+
+    session = FakeProductShopSession()
+    monkeypatch.setenv("PS_WS_KEY", "E" * 32)
+    monkeypatch.setattr(import_products.requests, "Session", lambda: session)
+
+    cli_args = [
+        "--products",
+        str(products_file),
+        "--images-manifest",
+        str(manifest_file),
+        "--images-dir",
+        str(images_dir),
+        "--shop-url",
+        "https://localhost",
+        "--insecure",
+    ]
+    with caplog.at_level(logging.INFO):
+        exit_code = main(cli_args)
+
+    assert exit_code == 0
+    assert len(session._products) == 1
+    assert [name for _, name, _ in session._images["100"]] == ["311-1.jpg"]
+    assert "Image file not found for DK-311" in caplog.text
+    assert "311-2.jpg" in caplog.text
+    assert "created=1, updated=0, rejected=0, images_uploaded=1, images_skipped=0, images_missing=1" in caplog.text
+
+
+def test_extra_manual_images_in_shop_log_warning_and_skip_upload(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    images_dir = tmp_path / "images"
+    images_dir.mkdir()
+    (images_dir / "311-1.jpg").write_bytes(b"img-311-cover")
+    manifest = {"311": [{"file": "311-1.jpg"}]}
+
+    session = FakeProductShopSession()
+    session._images["100"] = [
+        ("1", "manual-1.jpg", b"a"),
+        ("2", "manual-2.jpg", b"b"),
+    ]
+
+    with caplog.at_level(logging.WARNING):
+        report = import_products.import_products(
+            session,
+            "https://localhost",
+            SAMPLE_PRODUCTS[:1],
+            images_manifest=manifest,
+            images_dir=images_dir,
+        )
+
+    assert report["created"] == 1
+    assert report["rejected"] == 0
+    assert report["images_uploaded"] == 0
+    assert report["images_skipped"] == 1
+    assert report["images_missing"] == 0
+    assert "more images in PrestaShop (2) than in manifest (1)" in caplog.text
+
+
+def test_post_created_product_counts_as_created_even_if_stock_update_fails(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class FailingStockSession(FakeProductShopSession):
+        def put(
+            self,
+            url: str,
+            data: bytes | None = None,
+            headers: dict[str, str] | None = None,
+            timeout: int = 30,
+        ) -> FakeResponse:
+            if "/api/stock_availables/" in url:
+                return FakeResponse(b"<error>Stock update failed</error>", status_code=500)
+            return super().put(url, data=data, headers=headers, timeout=timeout)
+
+    session = FailingStockSession()
+    with caplog.at_level(logging.ERROR):
+        report = import_products.import_products(session, "https://localhost", SAMPLE_PRODUCTS[:1])
+
+    assert report["created"] == 1
+    assert report["updated"] == 0
+    assert report["rejected"] == 1
+    assert "Rejected product DK-311" in caplog.text
 
 
 def test_rejected_records_do_not_abort_valid_products_and_return_one(
@@ -714,13 +821,44 @@ def test_error_body_logged_on_http_400(caplog: pytest.LogCaptureFixture) -> None
     assert "Bad product XML" in caplog.text
 
 
-def test_ssl_verify_resolution_and_default_https_url(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_ssl_verify_resolution_and_default_https_url(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     assert webservice_client.DEFAULT_SHOP_URL == "https://localhost"
 
     env_file = tmp_path / ".env"
     env_file.write_text("PS_SSL_VERIFY=false\n", encoding="utf-8")
     monkeypatch.delenv("PS_SSL_VERIFY", raising=False)
-    assert webservice_client.resolve_ssl_verify(env_path=env_file) is False
+    assert webservice_client.resolve_ssl_verify(env_path=env_file, shop_url="https://localhost") is False
+
+    with caplog.at_level(logging.WARNING):
+        remote_verify = webservice_client.resolve_ssl_verify(
+            env_path=env_file,
+            shop_url="https://cluster.example.com",
+        )
+    assert remote_verify is True
+    assert "Ignoring PS_SSL_VERIFY=false for non-local host cluster.example.com" in caplog.text
+
+    assert (
+        webservice_client.resolve_ssl_verify(
+            env_path=env_file,
+            insecure=True,
+            shop_url="https://cluster.example.com",
+        )
+        is False
+    )
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        session = webservice_client.create_ws_session(
+            "K" * 32,
+            verify_ssl=False,
+            shop_url="https://cluster.example.com",
+        )
+    assert session.verify is False
+    assert "TLS certificate verification is disabled for cluster.example.com" in caplog.text
 
     monkeypatch.setenv("PS_SSL_VERIFY", "/etc/ssl/custom-ca.pem")
     assert webservice_client.resolve_ssl_verify(env_path=env_file) == "/etc/ssl/custom-ca.pem"

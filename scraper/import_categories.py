@@ -235,11 +235,11 @@ def main(argv: list[str] | None = None) -> int:
         logger.error("PS_WS_KEY is required (set in environment or deploy/.env)")
         return 1
 
-    verify_ssl = resolve_ssl_verify(insecure=args.insecure, ca_bundle=args.ca_bundle)
+    verify_ssl = resolve_ssl_verify(insecure=args.insecure, ca_bundle=args.ca_bundle, shop_url=shop_url)
 
     try:
         categories = json.loads(args.categories.read_text(encoding="utf-8"))
-        with create_ws_session(ws_key, verify_ssl=verify_ssl) as session:
+        with create_ws_session(ws_key, verify_ssl=verify_ssl, shop_url=shop_url) as session:
             import_categories(session, shop_url, categories)
     except (requests.RequestException, OSError, ET.ParseError, ValueError) as exc:
         logger.error("Category import failed: %s", exc)
