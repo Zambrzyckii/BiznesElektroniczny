@@ -21,8 +21,6 @@ console() {
   docker compose exec -T shop runuser -g www-data -u www-data -- php /var/www/html/bin/console "$@" --env=prod < /dev/null
 }
 
-console prestashop:theme:enable "$(cat settings/theme.txt)"
-
 current=$(module_states)
 while IFS="$tab" read -r name state; do
   current_state=$(printf '%s\n' "$current" | awk -F "$tab" -v name="$name" '$1 == name { print $2 }')

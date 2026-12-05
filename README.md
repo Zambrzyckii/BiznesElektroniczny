@@ -78,10 +78,11 @@ Ustawienia z "Listy ustawień" w `docs/adr/0006-settings-versioning.md` leżą w
 | `snapshot.sql` | Migawka tabel z `tables.txt`, wiersz po wierszu, z opróżnieniem każdej tabeli przed wstawieniem |
 | `config.tsv` | Wartości kluczy z `config-keys.txt`, a dla wartości per język także kod języka |
 | `modules.tsv` | Nazwy modułów i ich stan, włączony lub wyłączony |
-| `theme.txt` | Nazwa motywu |
 | `hook-positions.sql` | Pozycje modułów w hakach, zapisane przez nazwy modułów i haków |
 | `payment-restrictions.sql` | Ograniczenia płatności według przewoźników, krajów i walut, zapisane przez nazwę modułu |
 | `carrier-logos/` | Pliki logo przewoźników, które odpowiadają identyfikatorom z migawki |
+
+Motywu nie ma w eksporcie. Włącza go skrypt startowy `shop/init-scripts/20-enable-theme.sh` przy każdym starcie kontenera, a `restore-settings.sh` uruchomiony po nim nadpisałby go wartością z eksportu.
 
 Nowa tabela albo nowy klucz trafia do `tables.txt` lub `config-keys.txt` w tym samym PR, po sprawdzeniu, że nie zawiera danych osobowych ani sekretu. Eksport zapisuje tylko pozycje z "Listy ustawień" w ADR 0006, więc nie zawiera danych klientów, haseł, kluczy API ani wartości z `deploy/.env`. Klucz, który ustawia skrypt startowy z `deploy/init-scripts/` (mechanizm "Skrypt startowy" w ADR 0006), nie trafia na listę, bo `restore-settings.sh` działa po skrypcie i nadpisałby jego wartość starszą z eksportu.
 

@@ -66,8 +66,6 @@ SQL
 
 module_states > settings/modules.tsv
 
-echo "SELECT theme_name FROM ps_shop WHERE id_shop = 1;" | db_query > settings/theme.txt
-
 {
   echo "DELETE FROM ps_hook_module WHERE id_shop = 1;"
   db_query <<'SQL'
