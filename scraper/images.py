@@ -12,6 +12,7 @@ Archiwum i przykłady tworzy archive.py (#27).
 import io
 import json
 import logging
+import sys
 from pathlib import Path
 
 from PIL import Image
@@ -120,6 +121,8 @@ def main():
     log.info("KONIEC: %d zdjęć gotowych, %d błędów, %d produktów bez zdjęć, %d produktów z co najmniej "
              "2 zdjęciami, %d zapytań do sieci, %d z cache",
              razem, bledy, bez_zdjec, co_najmniej_2, fetcher.network_requests, fetcher.cache_hits)
+    if bledy > 0 or bez_zdjec > 0:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
