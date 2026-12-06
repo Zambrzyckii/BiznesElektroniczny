@@ -181,6 +181,8 @@ Każde uruchomienie tworzy raport HTML w `tests/playwright-report/` i raport JUn
 
 Scenariusz z W4 to jeden test w `tests/scenario.spec.ts`. Każdy krok scenariusza to osobne `test.step()`, więc raport pokazuje kroki w kolejności. Kolejne kroki dopisujemy na końcu tego testu.
 
+Kroki 1 i 2 scenariusza wymagają sklepu z kategoriami i produktami zaimportowanymi według podrozdziału „Konfiguracja Webservice i import danych”, bo na samych produktach demonstracyjnych test nie znajdzie kategorii ani wyników wyszukiwania. Krok 1 otwiera z mapy strony kategorie „Batony” i „Mini batoniki”, bo górne menu nadal pokazuje kategorie demonstracyjne (`deploy/settings/config.tsv`). Z każdej kategorii dodaje do koszyka pięć różnych produktów z pierwszej strony listy, na przemian po 1 i 2 sztuki. Krok 2 wpisuje w pole wyszukiwarki frazę „baton” i dodaje jedną sztukę losowego produktu z wyników. Fraza trafia do pola, a nie do adresu, bo wejście wprost na `/index.php?controller=search&s=...` przekierowuje na `/szukaj` bez parametru `s`. Po każdym dodaniu test sprawdza okno koszyka, a na końcu porównuje koszyk w sklepie z zawartością, którą sam policzył w trakcie. Pomija produkty, których stan nie wystarcza na daną ilość. Samo dodanie do koszyka nie zmienia stanów magazynowych, a ponowne uruchomienie `python scraper/import_products.py` przywraca stany z importu. Limit czasu jednego testu to 120 s (`tests/playwright.config.ts`), bo test przechodzi przez wiele stron i dodaje do koszyka kilkanaście produktów.
+
 ## Zespół
 
 | Imię i nazwisko | GitHub |
