@@ -14,7 +14,7 @@ Projekt ma charakter edukacyjny i nie jest powiązany z właścicielem sklepu do
 
 ## Uruchomienie
 
-Potrzebny jest Docker z Docker Compose v2 w wersji 2.17 lub nowszej. Porty 80 i 443 na komputerze muszą być wolne, bo proxy publikuje je na hoście, a sklep nie ma własnego portu. Wszystkie komendy uruchamiamy z katalogu głównego repozytorium.
+Potrzebny jest Docker z Docker Compose v2 w wersji 2.17 lub nowszej, Python 3 oraz powłoki POSIX `sh` i `bash` (Linux, macOS, WSL lub Git Bash na Windowsie). Porty 80 i 443 na komputerze muszą być wolne, bo proxy publikuje je na hoście, a sklep nie ma własnego portu. Wszystkie komendy uruchamiamy z katalogu głównego repozytorium.
 
 1. Skopiuj plik ze zmiennymi i wpisz w nim własne hasła oraz klucz `PS_WS_KEY` (32 znaki alfanumeryczne). Hasło administratora musi mieć od 8 do 72 znaków.
 
@@ -22,15 +22,31 @@ Potrzebny jest Docker z Docker Compose v2 w wersji 2.17 lub nowszej. Porty 80 i 
    cp deploy/.env.example deploy/.env
    ```
 
-2. Uruchom sklep.
+2. Uruchom sklep (komenda startowa).
 
    ```bash
    docker compose -f deploy/compose.yaml up -d --wait
    ```
 
-   Po świeżej instalacji sklep ma ustawienia z repozytorium dopiero po `sh deploy/restore-settings.sh`, opisanym w podrozdziale "Jak odtworzyć ustawienia" sekcji "Ustawienia sklepu".
+3. Zainicjalizuj dane i konfigurację sklepu (jedna komenda inicjalizacji).
 
-Pierwsze uruchomienie pobiera obrazy, buduje obraz sklepu z `shop/Dockerfile` i instaluje sklep po polsku bez kreatora, co może potrwać kilka minut. Obraz sklepu powstaje dla `linux/amd64`, tak jak na klastrze w etapie 2. Na Macu z Apple Silicon sklep działa w emulacji, więc start trwa dłużej. Komenda kończy się, gdy baza, sklep i proxy są gotowe. Przy pierwszym uruchomieniu proxy generuje certyfikat self-signed do wolumenu `proxy-certs`. Instalacja wgrywa też produkty demonstracyjne PrestaShop.
+   ```bash
+   sh deploy/init.sh
+   ```
+
+   Skrypt `deploy/init.sh` jest idempotentny pod względem katalogu (ponowne uruchomienie nie tworzy duplikatów kategorii, produktów ani zdjęć, ale krok z `restore-settings.sh` nadpisuje niewyeksportowane zmiany ustawień zrobione ręcznie w panelu) i może być uruchomiony także po `docker compose -f deploy/compose.yaml up -d` bez flagi `--wait`, bo sam czeka na zakończenie instalacji sklepu i gotowość proxy HTTPS (domyślny limit oczekiwania to `900` s; można go zmienić zmienną środowiskową `INIT_WAIT_TIMEOUT`, np. `INIT_WAIT_TIMEOUT=1200 sh deploy/init.sh`). Po kolei:
+
+   - odtwarza ustawienia sklepu z `deploy/settings/` (`deploy/restore-settings.sh`, zgodnie z ADR 0006),
+   - włącza Webservice API i nadaje kluczowi `PS_WS_KEY` minimalne uprawnienia (`deploy/setup-webservice.sh`),
+   - usuwa produkty demonstracyjne i puste kategorie demonstracyjne instalatora PrestaShop (`deploy/remove-demo-data.sh`),
+   - przygotowuje środowisko Python (używa aktywnego Pythona z zależnościami z `scraper/requirements.txt` albo automatycznie tworzy lokalne `.venv`),
+   - pobiera zdjęcia produktów (`scraper/fetch_images.py`): najpierw z archiwum `images.zip` w GitHub Releases (domyślny adres można nadpisać przez `IMAGES_ARCHIVE_URL` w środowisku lub `deploy/.env`), a gdy archiwum jest niedostępne lub niekompletne - pobiera brakujące zdjęcia z adresów źródłowych zapisanych w `scraper-results/images.json`; jeśli części zdjęć nie uda się pobrać, `init.sh` wypisuje ostrzeżenie i kontynuuje import (braki są zliczane w `images_missing`),
+   - importuje kategorie, produkty i zdjęcia przez Webservice API (`scraper/import_categories.py`, `scraper/import_products.py`),
+   - przebudowuje indeks wyszukiwania i czyści cache PrestaShop.
+
+   Przy nazwie projektu Compose innej niż domyślna ustaw najpierw `COMPOSE_PROJECT_NAME`.
+
+Pierwsze uruchomienie pobiera obrazy, buduje obraz sklepu z `shop/Dockerfile` i instaluje sklep po polsku bez kreatora, co może potrwać kilka minut. Obraz sklepu powstaje dla `linux/amd64`, tak jak na klastrze w etapie 2. Na Macu z Apple Silicon sklep działa w emulacji, więc start trwa dłużej. Komenda z kroku 2 kończy się, gdy baza, sklep i proxy są gotowe, a przy pierwszym uruchomieniu proxy generuje certyfikat self-signed do wolumenu `proxy-certs`. Instalacja wgrywa produkty demonstracyjne PrestaShop, które usuwa krok 3 (`sh deploy/init.sh`).
 
 - Sklep: https://localhost
 - Panel administracyjny: `https://localhost/<PS_FOLDER_ADMIN>/`, logowanie wartościami `ADMIN_MAIL` i `ADMIN_PASSWD` z `deploy/.env`
@@ -52,9 +68,9 @@ Cała poczta sklepu trafia do Mailpit i nigdy na prawdziwe adresy. Ustawienia SM
 
 ### Konfiguracja Webservice i import danych
 
-Gdy sklep jest uruchomiony, włącz Webservice API i zaimportuj kategorie, produkty oraz zdjęcia (skrypty Pythona wymagają zależności z `scraper/requirements.txt`). Wszystkie polecenia czytają `PS_WS_KEY` (32 znaki alfanumeryczne), a skrypty importu także `PS_SHOP_URL` (domyślnie `https://localhost`) i `PS_SSL_VERIFY` (w `deploy/.env.example` ustawione na `false` dla lokalnego certyfikatu self-signed na `localhost`; dla zdalnych hostów `PS_SSL_VERIFY=false` jest ignorowane, chyba że podasz `--insecure`, a `PS_SSL_VERIFY` akceptuje też `true` lub ścieżkę do pliku CA), najpierw ze zmiennych środowiskowych powłoki, a w razie ich braku bezpośrednio jako zwykły tekst z `deploy/.env` — lokalnie wystarczy więc zapisać je w `deploy/.env` bez ręcznego `export`.
+Domyślnie wszystkie poniższe kroki wykonuje automatycznie jedna komenda `sh deploy/init.sh` z sekcji „Uruchomienie”. Poniższe polecenia służą do ręcznego uruchamiania pojedynczych etapów (np. podczas pracy nad importerem lub debugowania; skrypty Pythona wymagają zależności z `scraper/requirements.txt`). Wszystkie polecenia czytają `PS_WS_KEY` (32 znaki alfanumeryczne), a skrypty importu także `PS_SHOP_URL` (domyślnie `https://localhost`) i `PS_SSL_VERIFY` (w `deploy/.env.example` ustawione na `false` dla lokalnego certyfikatu self-signed na `localhost`; dla zdalnych hostów `PS_SSL_VERIFY=false` jest ignorowane, chyba że podasz `--insecure`, a `PS_SSL_VERIFY` akceptuje też `true` lub ścieżkę do pliku CA), najpierw ze zmiennych środowiskowych powłoki, a w razie ich braku bezpośrednio jako zwykły tekst z `deploy/.env` - lokalnie wystarczy więc zapisać je w `deploy/.env` bez ręcznego `export`.
 
-Jeśli masz już wcześniejszy plik `deploy/.env` (np. z `PS_SHOP_URL=http://localhost:8080`), przepisz z `deploy/.env.example` linie `PS_SHOP_URL` i `PS_SSL_VERIFY`, a następnie ponownie uruchom `./deploy/setup-webservice.sh`, aby dodać kluczowi uprawnienia `countries` i `images`.
+Jeśli masz już wcześniejszy plik `deploy/.env` (np. z `PS_SHOP_URL=http://localhost:8080`), przepisz z `deploy/.env.example` linie `PS_SHOP_URL`, `PS_SSL_VERIFY` i opcjonalnie `IMAGES_ARCHIVE_URL`, a następnie ponownie uruchom `./deploy/setup-webservice.sh` (lub cały `sh deploy/init.sh`), aby dodać kluczowi uprawnienia `countries` i `images`.
 
 1. Włącz Webservice i nadaj kluczowi minimalne uprawnienia (`categories` i `products`: `GET`, `POST`, `PUT`; `images`: `GET`, `POST`; `stock_availables`: `GET`, `PUT`; `countries`, `tax_rule_groups`, `tax_rules`, `taxes`: `GET`). Skrypt odrzuca klucze inne niż 32 znaki alfanumeryczne oraz przykładową wartość z `deploy/.env.example`:
 
@@ -62,19 +78,25 @@ Jeśli masz już wcześniejszy plik `deploy/.env` (np. z `PS_SHOP_URL=http://loc
    ./deploy/setup-webservice.sh
    ```
 
-2. Zaimportuj kategorie z `scraper-results/categories.json` (obsługuje flagi `--categories`, `--shop-url`, `--insecure` i `--ca-bundle`):
+2. Pobierz zdjęcia produktów z GitHub Releases (lub zapasowo z adresów w `scraper-results/images.json`) do `scraper/images/` (obsługuje flagi `--archive-url`, `--manifest`, `--images-dir`, `--skip-archive`):
+
+   ```bash
+   python scraper/fetch_images.py
+   ```
+
+3. Zaimportuj kategorie z `scraper-results/categories.json` (obsługuje flagi `--categories`, `--shop-url`, `--insecure` i `--ca-bundle`):
 
    ```bash
    python scraper/import_categories.py
    ```
 
-3. Przed importem ze zdjęciami rozpakuj archiwum `images.zip` z GitHub Releases do katalogu `scraper/images/` (albo wygeneruj je przez `python scraper/images.py`, albo użyj flagi `--skip-images`, żeby pominąć zdjęcia). Następnie zaimportuj produkty z `scraper-results/products.json` wraz ze zdjęciami według manifestu `scraper-results/images.json` (pierwsze zdjęcie produktu staje się zdjęciem głównym; obsługuje flagi `--products`, `--images-manifest`, `--images-dir`, `--skip-images`, `--shop-url`, `--stock-seed`, `--insecure` i `--ca-bundle`):
+4. Zaimportuj produkty z `scraper-results/products.json` wraz ze zdjęciami według manifestu `scraper-results/images.json` (pierwsze zdjęcie produktu staje się zdjęciem głównym; obsługuje flagi `--products`, `--images-manifest`, `--images-dir`, `--skip-images`, `--shop-url`, `--stock-seed`, `--insecure` i `--ca-bundle`):
 
    ```bash
    python scraper/import_products.py
    ```
 
-Wszystkie trzy polecenia są idempotentne i można je uruchamiać wielokrotnie (ponowne uruchomienie nie dubluje kategorii, produktów ani zdjęć). Produkty są dopasowywane po polu `reference` (`DK-<id>`), stany magazynowe są losowane deterministycznie w zakresie `0..10`, a na końcu skrypt wypisuje raport (`created`, `updated`, `rejected`, `images_uploaded`, `images_skipped`, `images_missing`) wraz z czasem wykonania. Liczniki `created` i `updated` obejmują zapisane produkty, `rejected` zlicza błędy walidacji oraz niepowodzenia zapisu stanu lub wysyłki zdjęć, a brakujące pliki zdjęć na dysku są logowane jako ostrzeżenia i zliczane osobno w `images_missing`.
+Wszystkie cztery polecenia są idempotentne i można je uruchamiać wielokrotnie (ponowne uruchomienie nie dubluje kategorii, produktów ani zdjęć). Produkty są dopasowywane po polu `reference` (`DK-<id>`), stany magazynowe są losowane deterministycznie w zakresie `0..10`, a na końcu skrypt wypisuje raport (`created`, `updated`, `rejected`, `images_uploaded`, `images_skipped`, `images_missing`) wraz z czasem wykonania. Liczniki `created` i `updated` obejmują zapisane produkty, `rejected` zlicza błędy walidacji oraz niepowodzenia zapisu stanu lub wysyłki zdjęć, a brakujące pliki zdjęć na dysku są logowane jako ostrzeżenia i zliczane osobno w `images_missing`.
 
 ## Ustawienia sklepu
 
@@ -101,12 +123,12 @@ Po każdej zmianie ustawienia z listy. Konfigurujesz sklep na stosie odbudowanym
 
 ### Jak eksportować
 
-1. Zacznij od świeżego stosu z aktualnego `main`. Usuń stos razem z wolumenami, uruchom go ponownie jak w kroku 2 sekcji "Uruchomienie" i odtwórz ustawienia. Opcja `-v` usuwa wszystkie dane sklepu w tym stosie.
+1. Zacznij od świeżego stosu z aktualnego `main`. Usuń stos razem z wolumenami, uruchom go ponownie i zainicjalizuj sklep jak w krokach 2 i 3 sekcji "Uruchomienie" (to odtwarza ustawienia, usuwa kategorie demo i wgrywa docelowy katalog). Opcja `-v` usuwa wszystkie dane sklepu w tym stosie.
 
    ```bash
    docker compose -f deploy/compose.yaml down -v
    docker compose -f deploy/compose.yaml up -d --wait
-   sh deploy/restore-settings.sh
+   sh deploy/init.sh
    ```
 
    Dopiero potem zmień ustawienia w panelu.
@@ -180,6 +202,8 @@ Testy działają w Chromium w trybie headless i akceptują certyfikat self-signe
 Każde uruchomienie tworzy raport HTML w `tests/playwright-report/` i raport JUnit XML w `tests/test-results/junit.xml`. Nieudany test zostawia w raporcie HTML zrzut ekranu. Raport otwiera komenda `npx playwright show-report`.
 
 Scenariusz z W4 to jeden test w `tests/scenario.spec.ts`. Każdy krok scenariusza to osobne `test.step()`, więc raport pokazuje kroki w kolejności. Kolejne kroki dopisujemy na końcu tego testu.
+
+Kroki 1 i 2 scenariusza wymagają sklepu z kategoriami i produktami zaimportowanymi według podrozdziału „Konfiguracja Webservice i import danych”, bo na samych produktach demonstracyjnych test nie znajdzie kategorii ani wyników wyszukiwania. Krok 1 otwiera z mapy strony kategorie „Batony” i „Mini batoniki”, bo górne menu nadal pokazuje kategorie demonstracyjne (`deploy/settings/config.tsv`). Z każdej kategorii dodaje do koszyka pięć różnych produktów z pierwszej strony listy, na przemian po 1 i 2 sztuki. Krok 2 wpisuje w pole wyszukiwarki frazę „baton” i dodaje jedną sztukę losowego produktu z wyników. Fraza trafia do pola, a nie do adresu, bo wejście wprost na `/index.php?controller=search&s=...` przekierowuje na `/szukaj` bez parametru `s`. Po każdym dodaniu test sprawdza okno koszyka, a na końcu porównuje koszyk w sklepie z zawartością, którą sam policzył w trakcie. Pomija produkty, których stan nie wystarcza na daną ilość. Samo dodanie do koszyka nie zmienia stanów magazynowych, a ponowne uruchomienie `python scraper/import_products.py` przywraca stany z importu. Limit czasu jednego testu to 120 s (`tests/playwright.config.ts`), bo test przechodzi przez wiele stron i dodaje do koszyka kilkanaście produktów.
 
 ## Zespół
 
