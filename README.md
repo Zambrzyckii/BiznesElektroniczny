@@ -56,7 +56,7 @@ Gdy sklep jest uruchomiony, włącz Webservice API i zaimportuj kategorie, produ
 
 Jeśli masz już wcześniejszy plik `deploy/.env` (np. z `PS_SHOP_URL=http://localhost:8080`), przepisz z `deploy/.env.example` linie `PS_SHOP_URL` i `PS_SSL_VERIFY`, a następnie ponownie uruchom `./deploy/setup-webservice.sh`, aby dodać kluczowi uprawnienia `countries` i `images`.
 
-1. Włącz Webservice i nadaj kluczowi minimalne uprawnienia (`categories` i `products`: `GET`, `POST`, `PUT`; `images`: `GET`, `POST`; `stock_availables`: `GET`, `PUT`; `countries`, `tax_rule_groups`, `tax_rules`, `taxes`: `GET`). Skrypt odrzuca klucze inne niż 32 znaki alfanumeryczne oraz przykładową wartość z `deploy/.env.example`:
+1. Włącz Webservice i nadaj kluczowi minimalne uprawnienia (`categories` i `products`: `GET`, `POST`, `PUT`; `images`: `GET`, `POST`; `stock_availables`: `GET`, `PUT`; `countries`, `tax_rule_groups`, `tax_rules`, `taxes`: `GET`; `specific_prices`: `GET`, `POST`, `PUT`). Skrypt odrzuca klucze inne niż 32 znaki alfanumeryczne oraz przykładową wartość z `deploy/.env.example`:
 
    ```bash
    ./deploy/setup-webservice.sh
@@ -75,6 +75,16 @@ Jeśli masz już wcześniejszy plik `deploy/.env` (np. z `PS_SHOP_URL=http://loc
    ```
 
 Wszystkie trzy polecenia są idempotentne i można je uruchamiać wielokrotnie (ponowne uruchomienie nie dubluje kategorii, produktów ani zdjęć). Produkty są dopasowywane po polu `reference` (`DK-<id>`), stany magazynowe są losowane deterministycznie w zakresie `0..10`, a na końcu skrypt wypisuje raport (`created`, `updated`, `rejected`, `images_uploaded`, `images_skipped`, `images_missing`) wraz z czasem wykonania. Liczniki `created` i `updated` obejmują zapisane produkty, `rejected` zlicza błędy walidacji oraz niepowodzenia zapisu stanu lub wysyłki zdjęć, a brakujące pliki zdjęć na dysku są logowane jako ostrzeżenia i zliczane osobno w `images_missing`.
+
+4. Po imporcie produktów utwórz promocje (obsługuje flagi `--products`, `--shop-url`, `--insecure` i `--ca-bundle`). Uruchamiaj go dopiero po kroku 3, bo skrypt szuka produktów w sklepie po `reference`. Na stosie skonfigurowanym wcześniej uruchom najpierw ponownie `./deploy/setup-webservice.sh`, żeby klucz dostał uprawnienie `specific_prices`:
+
+   ```bash
+   python scraper/import_promotions.py
+   ```
+
+   Skrypt tworzy jedną promocję dla każdego produktu, którego `old_price_gross` jest wyższe niż `price_gross` w `scraper-results/products.json` (obecnie 64 produkty). Sklep pokazuje wtedy przekreśloną cenę ze źródła sprzed obniżki, rabat i aktualną cenę ze źródła, co do grosza. Skrypt jest idempotentny, więc ponowne uruchomienie aktualizuje promocje i ich nie dubluje. Jego raport zawiera `selected`, `created`, `updated` i `rejected`, a kod wyjścia to 1, gdy cokolwiek odrzucono. Promocje produktów, które po ponownym scrapowaniu straciły cenę przed obniżką, zostają w sklepie, bo klucz nie ma uprawnienia `DELETE` dla `specific_prices`.
+
+   Strona produktu i listy produktów pokazują przy każdej promocji linię "Najniższa cena z 30 dni przed obniżką" z ceną sprzed obniżki. Uzasadnienie jest w `docs/adr/0011-promotions-omnibus.md`. Promocji nie odtwarza migawka ustawień z sekcji "Ustawienia sklepu", tylko ten krok.
 
 ## Ustawienia sklepu
 
