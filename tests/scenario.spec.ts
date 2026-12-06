@@ -53,6 +53,7 @@ async function readCart(page: Page): Promise<Record<string, number>> {
 test('W4 shopping scenario', async ({ page }) => {
   test.setTimeout(300_000);
   const cart: Record<string, number> = {};
+  let orderReference = '';
 
   await test.step('Open the home page', async () => {
     await page.goto('/');
@@ -164,5 +165,80 @@ test('W4 shopping scenario', async ({ page }) => {
 
     await page.goto('/index.php?controller=cart&action=show');
     expect(await readCart(page)).toEqual(cart);
+  });
+
+  await test.step('Proceed to checkout and fill the delivery address', async () => {
+    await page.locator('.cart-detailed-actions a.btn-primary').click();
+
+    const addressStep = page.locator('#checkout-addresses-step');
+    const addressForm = addressStep.locator('form');
+    await expect(addressStep).toBeVisible();
+    await expect(addressForm).toBeVisible();
+    await expect(addressForm.locator('select[name="id_country"]')).toHaveValue('14');
+
+    await addressForm.locator('input[name="address1"]').fill('ul. Testowa 10');
+    await addressForm.locator('input[name="postcode"]').fill('00-001');
+    await addressForm.locator('input[name="city"]').fill('Warszawa');
+
+    await addressStep.locator('button[name="confirm-addresses"]').click();
+    await expect(
+      page.locator('#checkout-delivery-step button[name="confirmDeliveryOption"]'),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(addressStep.locator('.alert-danger')).toHaveCount(0);
+  });
+
+  const carrierName = 'Kurier ekspresowy';
+
+  await test.step('Select a delivery carrier', async () => {
+    const deliveryStep = page.locator('#checkout-delivery-step');
+    const carrierOption = deliveryStep.locator('.delivery-option').filter({
+      has: page.locator('.carrier-name', {
+        hasText: new RegExp(`^\\s*${carrierName}\\s*$`),
+      }),
+    });
+    await expect(carrierOption).toHaveCount(1);
+    await expect(carrierOption).toBeVisible();
+
+    const carrierRadio = carrierOption.locator('input[type="radio"]');
+    await carrierRadio.check();
+    await expect(carrierRadio).toBeChecked();
+
+    await deliveryStep.locator('button[name="confirmDeliveryOption"]').click();
+    await expect(page.locator('#checkout-payment-step .payment-options')).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(deliveryStep.locator('.alert-danger')).toHaveCount(0);
+  });
+
+  await test.step('Pay with cash on delivery and confirm the order', async () => {
+    const paymentStep = page.locator('#checkout-payment-step');
+    const codRadio = paymentStep.locator(
+      'input[name="payment-option"][data-module-name="ps_cashondelivery"]',
+    );
+    await expect(codRadio).toHaveCount(1);
+    await codRadio.check();
+    await expect(codRadio).toBeChecked();
+
+    const termsCheckboxes = page.locator('#conditions-to-approve input[type="checkbox"]');
+    for (const checkbox of await termsCheckboxes.all()) {
+      await checkbox.check();
+      await expect(checkbox).toBeChecked();
+    }
+
+    const submitButton = page.locator('#payment-confirmation button[type="submit"]');
+    await expect(submitButton).toBeEnabled();
+    await submitButton.click();
+
+    await expect(page).toHaveURL(/potwierdzenie-zamowienia|controller=order-confirmation/, {
+      timeout: 30_000,
+    });
+    await expect(page.locator('#content-hook_order_confirmation')).toBeVisible();
+    await expect(page.locator('#order-details')).toBeVisible();
+    await expect(page.locator('.alert-danger')).toHaveCount(0);
+
+    const referenceText = (await page.locator('#order-reference-value').textContent()) ?? '';
+    orderReference = (referenceText.split(':')[1] ?? '').trim();
+    expect(orderReference).toMatch(/^[A-Z0-9]{6,}$/);
+    await expect(page.locator('#order-details')).toContainText(carrierName);
   });
 });
