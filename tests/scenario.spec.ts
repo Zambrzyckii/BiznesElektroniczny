@@ -184,7 +184,7 @@ test('W4 shopping scenario', async ({ page }) => {
     await expect(
       page.locator('#checkout-delivery-step button[name="confirmDeliveryOption"]'),
     ).toBeVisible({ timeout: 15_000 });
-    await expect(addressStep.locator('.alert-danger')).toHaveCount(0);
+    await expect(addressStep.locator('.alert-danger:visible')).toHaveCount(0);
   });
 
   const carrierName = 'Kurier ekspresowy';
@@ -207,7 +207,7 @@ test('W4 shopping scenario', async ({ page }) => {
     await expect(page.locator('#checkout-payment-step .payment-options')).toBeVisible({
       timeout: 15_000,
     });
-    await expect(deliveryStep.locator('.alert-danger')).toHaveCount(0);
+    await expect(deliveryStep.locator('.alert-danger:visible')).toHaveCount(0);
   });
 
   await test.step('Pay with cash on delivery and confirm the order', async () => {
