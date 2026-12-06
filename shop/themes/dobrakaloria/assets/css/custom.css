@@ -32,7 +32,7 @@
     max-height: none;
   }
 
-  #header .header-nav .row > .hidden-sm-down {
+  #header .header-nav .header-nav-columns {
     display: flex;
     align-items: center;
   }
@@ -61,10 +61,10 @@
 .featured-products .all-product-link,
 .product-accessories .all-product-link,
 #header .header-nav .blockcart,
-.top-menu a:not([data-depth="0"]),
 #header .header-top a[data-depth="0"],
 .page-content.page-cms ul,
 p,
+.block_newsletter form .row .col-xs-12:last-of-type p,
 #products {
   color: #6b6b6b;
 }

@@ -4,7 +4,7 @@
   <nav class="header-nav">
     <div class="container">
       <div class="row">
-        <div class="hidden-sm-down">
+        <div class="hidden-sm-down header-nav-columns">
           <div class="col-md-2" id="_desktop_logo">
             {if $shop.logo_details}
               {if $page.page_name == 'index'}
