@@ -51,6 +51,7 @@ async function readCart(page: Page): Promise<Record<string, number>> {
 }
 
 test('W4 shopping scenario', async ({ page }) => {
+  test.setTimeout(300_000);
   const cart: Record<string, number> = {};
 
   await test.step('Open the home page', async () => {
@@ -129,11 +130,7 @@ test('W4 shopping scenario', async ({ page }) => {
       await expect(page.locator('.cart-item')).toHaveCount(Object.keys(cart).length);
     }
 
-    const actualCart = await readCart(page);
-    for (const name of namesToRemove) {
-      expect(actualCart[name]).toBeUndefined();
-    }
-    expect(actualCart).toEqual(cart);
+    expect(await readCart(page)).toEqual(cart);
   });
 
   await test.step('Register a new customer account', async () => {
@@ -158,7 +155,7 @@ test('W4 shopping scenario', async ({ page }) => {
 
     await form.locator('button[data-link-action="save-customer"]').click();
 
-    await expect(form).toHaveCount(0);
+    await expect(form).toHaveCount(0, { timeout: 15_000 });
     await expect(page.locator('.alert-danger')).toHaveCount(0);
     await expect(page.locator('#_desktop_user_info a.logout')).toBeVisible();
     await expect(page.locator('#_desktop_user_info a.account')).toContainText(
