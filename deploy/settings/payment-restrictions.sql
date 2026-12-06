@@ -13,6 +13,10 @@ INSERT INTO ps_module_carrier (id_module, id_shop, id_reference) SELECT id_modul
 INSERT INTO ps_module_carrier (id_module, id_shop, id_reference) SELECT id_module, 1, 4 FROM ps_module WHERE name = 'ps_cashondelivery';
 INSERT INTO ps_module_carrier (id_module, id_shop, id_reference) SELECT id_module, 1, 4 FROM ps_module WHERE name = 'ps_checkpayment';
 INSERT INTO ps_module_carrier (id_module, id_shop, id_reference) SELECT id_module, 1, 4 FROM ps_module WHERE name = 'ps_wirepayment';
+INSERT INTO ps_module_carrier (id_module, id_shop, id_reference) SELECT id_module, 1, 5 FROM ps_module WHERE name = 'ps_cashondelivery';
+INSERT INTO ps_module_carrier (id_module, id_shop, id_reference) SELECT id_module, 1, 5 FROM ps_module WHERE name = 'ps_wirepayment';
+INSERT INTO ps_module_carrier (id_module, id_shop, id_reference) SELECT id_module, 1, 6 FROM ps_module WHERE name = 'ps_cashondelivery';
+INSERT INTO ps_module_carrier (id_module, id_shop, id_reference) SELECT id_module, 1, 6 FROM ps_module WHERE name = 'ps_wirepayment';
 INSERT INTO ps_module_country (id_module, id_shop, id_country) SELECT id_module, 1, 14 FROM ps_module WHERE name = 'ps_cashondelivery';
 INSERT INTO ps_module_country (id_module, id_shop, id_country) SELECT id_module, 1, 14 FROM ps_module WHERE name = 'ps_checkpayment';
 INSERT INTO ps_module_country (id_module, id_shop, id_country) SELECT id_module, 1, 14 FROM ps_module WHERE name = 'ps_wirepayment';
