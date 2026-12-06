@@ -102,3 +102,27 @@ def test_produkt_bez_zadnego_zdjecia_jest_w_logu(tmp_path, caplog):
     assert pliki == {}
     assert "Produkt 5 nie ma żadnego zdjęcia" in caplog.text
 
+
+def test_main_exits_nonzero_on_image_errors(tmp_path, monkeypatch):
+    import json
+
+    import images as images_mod
+
+    results_dir = tmp_path / "results"
+    results_dir.mkdir()
+    (results_dir / "products.json").write_text(json.dumps(PRODUKTY), encoding="utf-8")
+    (tmp_path / "logs").mkdir()
+
+    class _FakeSiteFetcher(FakeFetcher):
+        cache_hits = 0
+
+    monkeypatch.setattr(images_mod, "HERE", tmp_path)
+    monkeypatch.setattr(images_mod, "RESULTS_DIR", results_dir)
+    monkeypatch.setattr(images_mod, "IMAGES_DIR", tmp_path / "images")
+    monkeypatch.setattr(images_mod, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(images_mod.Fetcher, "for_site", classmethod(lambda cls, base, cache: _FakeSiteFetcher()))
+
+    with pytest.raises(SystemExit) as exc:
+        images_mod.main()
+    assert exc.value.code == 1
+
