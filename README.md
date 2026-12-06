@@ -14,7 +14,7 @@ Projekt ma charakter edukacyjny i nie jest powiązany z właścicielem sklepu do
 
 ## Uruchomienie
 
-Potrzebny jest Docker z Docker Compose v2 w wersji 2.17 lub nowszej, Python 3 oraz powłoka POSIX `sh` (Linux, macOS, WSL lub Git Bash na Windowsie). Porty 80 i 443 na komputerze muszą być wolne, bo proxy publikuje je na hoście, a sklep nie ma własnego portu. Wszystkie komendy uruchamiamy z katalogu głównego repozytorium.
+Potrzebny jest Docker z Docker Compose v2 w wersji 2.17 lub nowszej, Python 3 oraz powłoki POSIX `sh` i `bash` (Linux, macOS, WSL lub Git Bash na Windowsie). Porty 80 i 443 na komputerze muszą być wolne, bo proxy publikuje je na hoście, a sklep nie ma własnego portu. Wszystkie komendy uruchamiamy z katalogu głównego repozytorium.
 
 1. Skopiuj plik ze zmiennymi i wpisz w nim własne hasła oraz klucz `PS_WS_KEY` (32 znaki alfanumeryczne). Hasło administratora musi mieć od 8 do 72 znaków.
 
@@ -34,13 +34,13 @@ Potrzebny jest Docker z Docker Compose v2 w wersji 2.17 lub nowszej, Python 3 or
    sh deploy/init.sh
    ```
 
-   Skrypt `deploy/init.sh` jest idempotentny (ponowne uruchomienie nie psuje sklepu i nie tworzy duplikatów) i może być uruchomiony także po `docker compose -f deploy/compose.yaml up -d` bez flagi `--wait`, bo sam czeka na zakończenie instalacji sklepu i gotowość proxy HTTPS. Po kolei:
+   Skrypt `deploy/init.sh` jest idempotentny pod względem katalogu (ponowne uruchomienie nie tworzy duplikatów kategorii, produktów ani zdjęć, ale krok z `restore-settings.sh` nadpisuje niewyeksportowane zmiany ustawień zrobione ręcznie w panelu) i może być uruchomiony także po `docker compose -f deploy/compose.yaml up -d` bez flagi `--wait`, bo sam czeka na zakończenie instalacji sklepu i gotowość proxy HTTPS (domyślny limit oczekiwania to `900` s; można go zmienić zmienną środowiskową `INIT_WAIT_TIMEOUT`, np. `INIT_WAIT_TIMEOUT=1200 sh deploy/init.sh`). Po kolei:
 
    - odtwarza ustawienia sklepu z `deploy/settings/` (`deploy/restore-settings.sh`, zgodnie z ADR 0006),
    - włącza Webservice API i nadaje kluczowi `PS_WS_KEY` minimalne uprawnienia (`deploy/setup-webservice.sh`),
    - usuwa produkty demonstracyjne i puste kategorie demonstracyjne instalatora PrestaShop (`deploy/remove-demo-data.sh`),
    - przygotowuje środowisko Python (używa aktywnego Pythona z zależnościami z `scraper/requirements.txt` albo automatycznie tworzy lokalne `.venv`),
-   - pobiera zdjęcia produktów (`scraper/fetch_images.py`): najpierw z archiwum `images.zip` w GitHub Releases (domyślny adres można nadpisać przez `IMAGES_ARCHIVE_URL` w środowisku lub `deploy/.env`), a gdy archiwum jest niedostępne lub niekompletne - pobiera brakujące zdjęcia z adresów źródłowych zapisanych w `scraper-results/images.json`,
+   - pobiera zdjęcia produktów (`scraper/fetch_images.py`): najpierw z archiwum `images.zip` w GitHub Releases (domyślny adres można nadpisać przez `IMAGES_ARCHIVE_URL` w środowisku lub `deploy/.env`), a gdy archiwum jest niedostępne lub niekompletne - pobiera brakujące zdjęcia z adresów źródłowych zapisanych w `scraper-results/images.json`; jeśli części zdjęć nie uda się pobrać, `init.sh` wypisuje ostrzeżenie i kontynuuje import (braki są zliczane w `images_missing`),
    - importuje kategorie, produkty i zdjęcia przez Webservice API (`scraper/import_categories.py`, `scraper/import_products.py`),
    - przebudowuje indeks wyszukiwania i czyści cache PrestaShop.
 
@@ -123,12 +123,12 @@ Po każdej zmianie ustawienia z listy. Konfigurujesz sklep na stosie odbudowanym
 
 ### Jak eksportować
 
-1. Zacznij od świeżego stosu z aktualnego `main`. Usuń stos razem z wolumenami, uruchom go ponownie jak w kroku 2 sekcji "Uruchomienie" i odtwórz ustawienia. Opcja `-v` usuwa wszystkie dane sklepu w tym stosie.
+1. Zacznij od świeżego stosu z aktualnego `main`. Usuń stos razem z wolumenami, uruchom go ponownie i zainicjalizuj sklep jak w krokach 2 i 3 sekcji "Uruchomienie" (to odtwarza ustawienia, usuwa kategorie demo i wgrywa docelowy katalog). Opcja `-v` usuwa wszystkie dane sklepu w tym stosie.
 
    ```bash
    docker compose -f deploy/compose.yaml down -v
    docker compose -f deploy/compose.yaml up -d --wait
-   sh deploy/restore-settings.sh
+   sh deploy/init.sh
    ```
 
    Dopiero potem zmień ustawienia w panelu.
