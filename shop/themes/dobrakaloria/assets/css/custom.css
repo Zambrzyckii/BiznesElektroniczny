@@ -14,3 +14,53 @@
   font-size: 1.25rem;
   font-weight: 700;
 }
+
+@media (max-width: 767px) {
+  .homepage-banner-text {
+    position: static;
+    display: block;
+    font-size: 1rem;
+  }
+
+  .product-add-to-cart .product-quantity {
+    flex-wrap: wrap;
+  }
+}
+
+@media (min-width: 768px) {
+  #header .header-nav {
+    max-height: none;
+  }
+}
+
+.product-flags li.product-flag {
+  background: #157689;
+}
+
+.product-flags li.product-flag.discount,
+.product-flags li.product-flag.discount-amount,
+.product-flags li.product-flag.discount-percentage,
+.product-flags li.product-flag.on-sale {
+  background-color: #c24a0e;
+}
+
+.product-miniature .product-title a,
+.product-miniature .regular-price,
+.block-contact,
+.footer-container li a,
+#products .all-product-link,
+.featured-products .all-product-link,
+.product-accessories .all-product-link,
+#header .header-nav .blockcart:not(.active) a,
+.top-menu a:not([data-depth="0"]) {
+  color: #6b6b6b;
+}
+
+.block-contact #contact-infos a,
+.footer-container p.text-sm-center a {
+  color: #157689;
+}
+
+.block-contact #contact-infos a {
+  text-decoration: underline;
+}
