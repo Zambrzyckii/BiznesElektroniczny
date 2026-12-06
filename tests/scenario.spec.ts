@@ -35,6 +35,21 @@ async function addToCart(
   await expect(modal.locator('.product-quantity strong')).toHaveText(String(cart[name]));
 }
 
+async function readCart(page: Page): Promise<Record<string, number>> {
+  const lines = page.locator('.cart-item');
+  await expect(lines.first()).toBeVisible();
+
+  const actualCart: Record<string, number> = {};
+  for (const line of await lines.all()) {
+    const name = ((await line.locator('.product-line-info a.label').textContent()) ?? '').trim();
+    const quantity = Number(
+      await line.locator('input.js-cart-line-product-quantity').inputValue(),
+    );
+    actualCart[name] = (actualCart[name] ?? 0) + quantity;
+  }
+  return actualCart;
+}
+
 test('W4 shopping scenario', async ({ page }) => {
   const cart: Record<string, number> = {};
 
@@ -96,17 +111,61 @@ test('W4 shopping scenario', async ({ page }) => {
 
   await test.step('Check the cart contents', async () => {
     await page.goto('/index.php?controller=cart&action=show');
-    const lines = page.locator('.cart-item');
-    await expect(lines.first()).toBeVisible();
+    expect(await readCart(page)).toEqual(cart);
+  });
 
-    const actualCart: Record<string, number> = {};
-    for (const line of await lines.all()) {
-      const name = ((await line.locator('.product-line-info a.label').textContent()) ?? '').trim();
-      const quantity = Number(
-        await line.locator('input.js-cart-line-product-quantity').inputValue(),
-      );
-      actualCart[name] = (actualCart[name] ?? 0) + quantity;
+  await test.step('Remove three products from the cart', async () => {
+    const namesToRemove = Object.keys(cart).slice(0, 3);
+    expect(namesToRemove).toHaveLength(3);
+
+    for (const name of namesToRemove) {
+      const item = page.locator('.cart-item').filter({
+        has: page.locator('.product-line-info').getByRole('link', { name, exact: true }),
+      });
+      await expect(item).toHaveCount(1);
+      await item.locator('a.remove-from-cart').click();
+      delete cart[name];
+      await expect(item).toHaveCount(0);
+      await expect(page.locator('.cart-item')).toHaveCount(Object.keys(cart).length);
+    }
+
+    const actualCart = await readCart(page);
+    for (const name of namesToRemove) {
+      expect(actualCart[name]).toBeUndefined();
     }
     expect(actualCart).toEqual(cart);
+  });
+
+  await test.step('Register a new customer account', async () => {
+    const firstName = 'Jan';
+    const lastName = 'Testowy';
+    const email = `e2e-${Date.now()}-${Math.floor(Math.random() * 10000)}@example.com`;
+    const password = 'TestPassword2026!';
+
+    await page.goto('/index.php?controller=registration');
+    const form = page.locator('#customer-form');
+    await expect(form).toBeVisible();
+
+    await form.locator('input[name="firstname"]').fill(firstName);
+    await form.locator('input[name="lastname"]').fill(lastName);
+    await form.locator('input[name="email"]').fill(email);
+    await form.locator('input[name="password"]').fill(password);
+
+    const requiredCheckboxes = form.locator('input[type="checkbox"][required]');
+    for (const checkbox of await requiredCheckboxes.all()) {
+      await checkbox.check();
+    }
+
+    await form.locator('button[data-link-action="save-customer"]').click();
+
+    await expect(form).toHaveCount(0);
+    await expect(page.locator('.alert-danger')).toHaveCount(0);
+    await expect(page.locator('#_desktop_user_info a.logout')).toBeVisible();
+    await expect(page.locator('#_desktop_user_info a.account')).toContainText(
+      `${firstName} ${lastName}`,
+    );
+
+    await page.goto('/index.php?controller=cart&action=show');
+    expect(await readCart(page)).toEqual(cart);
   });
 });
