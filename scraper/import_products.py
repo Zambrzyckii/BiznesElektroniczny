@@ -344,15 +344,19 @@ def update_product_xml(
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
-def _update_stock_available(
+def update_stock_available(
     session: requests.Session,
     base_url: str,
     product_id: str,
     quantity: int,
     timeout: int,
+    id_product_attribute: str | int = 0,
 ) -> None:
-    """Fetch and update the stock_available record for a product."""
-    url = f"{base_url}/api/stock_availables?filter[id_product]={product_id}&filter[id_product_attribute]=0&display=full"
+    """Fetch and update the stock_available record for a product or one of its combinations."""
+    url = (
+        f"{base_url}/api/stock_availables?filter[id_product]={product_id}"
+        f"&filter[id_product_attribute]={id_product_attribute}&display=full"
+    )
     resp = session.get(url, timeout=timeout)
     raise_for_status_with_body(resp)
 
@@ -599,7 +603,7 @@ def import_products(
                 existing_products[ref] = product_id
                 created += 1
 
-            _update_stock_available(session, base_url, product_id, stock_quantities[ref], timeout)
+            update_stock_available(session, base_url, product_id, stock_quantities[ref], timeout)
 
             if images_manifest is not None and images_dir is not None:
                 image_paths, missing_paths = resolve_product_image_paths(product, images_manifest, images_dir)

@@ -264,8 +264,9 @@ class FakeVariantShopSession:
             combination_id = (comb_el.findtext("id") or "").strip()
             assert url.endswith(f"/api/combinations/{combination_id}")
             assert combination_id in self._combinations
-            expected_default = "1" if self.combination_ref(combination_id).endswith("-1") else "0"
-            assert comb_el.findtext("default_on") == expected_default
+            stored_el = ET.fromstring(self._combinations[combination_id]).find("./combination")
+            assert stored_el is not None
+            assert comb_el.findtext("default_on") == stored_el.findtext("default_on")
             self._combinations[combination_id] = data
             return FakeResponse(data)
         if "/api/stock_availables/" in url:
@@ -360,7 +361,7 @@ def test_variant_stock_is_deterministic_bounded_and_split_from_product_stock() -
     for ref, variants in VARIANTS.items():
         quantities = [stock[combination_reference(ref, pieces)] for _, pieces, _ in variants]
         assert sum(quantities) == max(product_stock[ref], sum(minimum for _, _, minimum in variants))
-        for (_, _, minimum), quantity in zip(variants, quantities, strict=True):
+        for (_, _, minimum), quantity in zip(variants, quantities):
             assert quantity >= minimum
     assert stock["DK-303-125"] >= 3
 
@@ -432,14 +433,14 @@ def test_update_combination_xml_changes_only_managed_fields() -> None:
       <associations><product_option_values><product_option_value><id>9</id></product_option_value>
       </product_option_values></associations>
     </combination></prestashop>"""
-    combination = ET.fromstring(update_combination_xml(existing, "2.000000", "0.100000", False)).find("./combination")
+    combination = ET.fromstring(update_combination_xml(existing, "2.000000", "0.100000")).find("./combination")
     assert combination is not None
     assert combination.findtext("id") == "31"
     assert combination.findtext("reference") == "DK-36-12"
     assert combination.findtext("ean13") == "5900000000000"
     assert combination.findtext("price") == "2.000000"
     assert combination.findtext("weight") == "0.100000"
-    assert combination.findtext("default_on") == "0"
+    assert combination.findtext("default_on") == "1"
     assert [el.text for el in combination.findall(VALUE_IDS_PATH)] == ["9"]
 
 

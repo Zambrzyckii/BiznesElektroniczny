@@ -23,6 +23,7 @@ from import_products import (
     format_weight,
     parse_existing_products,
     product_reference,
+    update_stock_available,
 )
 from webservice_client import (
     create_ws_session,
@@ -172,9 +173,8 @@ def update_combination_xml(
     existing_xml_bytes: bytes,
     price_impact: str,
     weight_impact: str,
-    default_on: bool,
 ) -> bytes:
-    """Update only importer-managed fields on an existing combination XML payload."""
+    """Update only the price and weight impacts of an existing combination XML payload."""
     root = ET.fromstring(existing_xml_bytes)
     combination = root.find("./combination")
     if combination is None:
@@ -182,7 +182,6 @@ def update_combination_xml(
 
     set_element_text(combination, "price", price_impact)
     set_element_text(combination, "weight", weight_impact)
-    set_element_text(combination, "default_on", "1" if default_on else "0")
 
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
@@ -239,47 +238,6 @@ def _ensure_attribute_values(
             raise ValueError(f"Missing ./product_option_value/id in POST response for {label}")
         value_ids[label] = value_id
     return value_ids
-
-
-def _update_combination_stock(
-    session: requests.Session,
-    base_url: str,
-    product_id: str,
-    combination_id: str,
-    quantity: int,
-    timeout: int,
-) -> None:
-    """Fetch and update the stock_available record for a combination."""
-    url = (
-        f"{base_url}/api/stock_availables?filter[id_product]={product_id}"
-        f"&filter[id_product_attribute]={combination_id}&display=full"
-    )
-    resp = session.get(url, timeout=timeout)
-    raise_for_status_with_body(resp)
-
-    root = ET.fromstring(resp.content)
-    stock_el = root.find("./stock_availables/stock_available")
-    if stock_el is None:
-        stock_el = root.find("./stock_available")
-    if stock_el is None:
-        raise ValueError(f"No stock_available found for combination id={combination_id}")
-
-    stock_id = (stock_el.findtext("id") or "").strip()
-    if not stock_id:
-        raise ValueError(f"Missing stock_available id for combination id={combination_id}")
-
-    set_element_text(stock_el, "quantity", str(quantity))
-    payload_root = ET.Element("prestashop")
-    payload_root.append(stock_el)
-    payload = ET.tostring(payload_root, encoding="utf-8", xml_declaration=True)
-
-    put_resp = session.put(
-        f"{base_url}/api/stock_availables/{stock_id}",
-        data=payload,
-        headers=XML_HEADERS,
-        timeout=timeout,
-    )
-    raise_for_status_with_body(put_resp)
 
 
 def _collect_labels() -> list[str]:
@@ -350,7 +308,7 @@ def import_variants(
                 if combination_id is not None:
                     get_resp = session.get(f"{base_url}/api/combinations/{combination_id}", timeout=timeout)
                     raise_for_status_with_body(get_resp)
-                    payload = update_combination_xml(get_resp.content, price_impact, weight_impact, default_on)
+                    payload = update_combination_xml(get_resp.content, price_impact, weight_impact)
                     put_resp = session.put(
                         f"{base_url}/api/combinations/{combination_id}",
                         data=payload,
@@ -381,13 +339,13 @@ def import_variants(
                         raise ValueError(f"Missing ./combination/id in POST response for {reference}")
                     created += 1
 
-                _update_combination_stock(
+                update_stock_available(
                     session,
                     base_url,
                     product_id,
-                    combination_id,
                     stock_quantities[reference],
                     timeout,
+                    id_product_attribute=combination_id,
                 )
         except (requests.RequestException, OSError, ET.ParseError, ValueError, TypeError, KeyError) as exc:
             logger.error("Rejected variants of %s: %s", ref, exc)
