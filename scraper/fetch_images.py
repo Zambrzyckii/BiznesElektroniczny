@@ -16,7 +16,7 @@ from typing import Any
 import requests
 
 import config
-from fetcher import Fetcher
+from fetcher import BlockedByRobots, Fetcher
 from images import ImageTooSmall, prepare_image
 from webservice_client import DEFAULT_ENV_PATH, read_env_value
 
@@ -97,24 +97,19 @@ def extract_expected_from_zip(
     zip_path: Path,
     expected_files: dict[str, str],
     images_dir: Path,
+    max_extracted_bytes: int | None = None,
 ) -> int:
-    """Safely extract expected image files from zip_path into images_dir."""
+    """Extract expected image files from zip_path into images_dir within the size limit."""
+    limit = MAX_ARCHIVE_BYTES if max_extracted_bytes is None else max_extracted_bytes
     images_dir.mkdir(parents=True, exist_ok=True)
     extracted = 0
+    total_extracted = 0
 
     with zipfile.ZipFile(zip_path, "r") as archive:
         for info in archive.infolist():
             if info.is_dir():
                 continue
             member_name = info.filename
-            if (
-                "/" in member_name
-                or "\\" in member_name
-                or member_name in (".", "..")
-                or Path(member_name).name != member_name
-            ):
-                logger.warning("Skipping unexpected path in archive: %r", member_name)
-                continue
             if member_name not in expected_files:
                 continue
 
@@ -122,13 +117,30 @@ def extract_expected_from_zip(
             if target.is_file() and target.stat().st_size > 0:
                 continue
 
-            data = archive.read(info)
-            if not data:
-                logger.warning("Skipping empty image %s in archive", member_name)
-                continue
+            if info.file_size > limit - total_extracted:
+                raise ValueError(f"Extracted archive exceeds {limit} bytes limit")
+
             tmp_path = target.with_suffix(target.suffix + ".tmp")
-            tmp_path.write_bytes(data)
-            tmp_path.replace(target)
+            written = 0
+            try:
+                with archive.open(info, "r") as src, tmp_path.open("wb") as dst:
+                    while True:
+                        chunk = src.read(1024 * 256)
+                        if not chunk:
+                            break
+                        written += len(chunk)
+                        total_extracted += len(chunk)
+                        if total_extracted > limit:
+                            raise ValueError(f"Extracted archive exceeds {limit} bytes limit")
+                        dst.write(chunk)
+                if written == 0:
+                    tmp_path.unlink(missing_ok=True)
+                    logger.warning("Skipping empty image %s in archive", member_name)
+                    continue
+                tmp_path.replace(target)
+            except Exception:
+                tmp_path.unlink(missing_ok=True)
+                raise
             extracted += 1
 
     return extracted
@@ -175,24 +187,44 @@ def download_from_sources(
 ) -> tuple[int, int]:
     """Download and normalize missing images from their scraped source URLs."""
     images_dir.mkdir(parents=True, exist_ok=True)
-    active_fetcher = fetcher or Fetcher.for_site(config.BASE_URL, cache_dir)
+    owned_fetcher = None
+    if fetcher is None:
+        try:
+            owned_fetcher = Fetcher.for_site(config.BASE_URL, cache_dir)
+        except requests.RequestException as exc:
+            logger.error("Failed to initialize source fetcher (%s/robots.txt): %s", config.BASE_URL, exc)
+            return 0, len(missing)
+        active_fetcher = owned_fetcher
+    else:
+        active_fetcher = fetcher
+
     downloaded = 0
     failed = 0
+    try:
+        for filename, url in sorted(missing.items()):
+            target = images_dir / filename
+            try:
+                raw_bytes = active_fetcher.get_bytes(url)
+                prepared = prepare_image(raw_bytes)
+            except (
+                BlockedByRobots,
+                RuntimeError,
+                requests.RequestException,
+                OSError,
+                ImageTooSmall,
+                ValueError,
+            ) as exc:
+                failed += 1
+                logger.error("Failed to download image %s from %s: %s", filename, url, exc)
+                continue
 
-    for filename, url in sorted(missing.items()):
-        target = images_dir / filename
-        try:
-            raw_bytes = active_fetcher.get_bytes(url)
-            prepared = prepare_image(raw_bytes)
-        except (requests.RequestException, OSError, ImageTooSmall, ValueError) as exc:
-            failed += 1
-            logger.error("Failed to download image %s from %s: %s", filename, url, exc)
-            continue
-
-        tmp_path = target.with_suffix(target.suffix + ".tmp")
-        tmp_path.write_bytes(prepared)
-        tmp_path.replace(target)
-        downloaded += 1
+            tmp_path = target.with_suffix(target.suffix + ".tmp")
+            tmp_path.write_bytes(prepared)
+            tmp_path.replace(target)
+            downloaded += 1
+    finally:
+        if owned_fetcher is not None:
+            owned_fetcher.session.close()
 
     return downloaded, failed
 

@@ -4,7 +4,7 @@ set -e
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 COMPOSE_FILE="$SCRIPT_DIR/compose.yaml"
-WAIT_TIMEOUT="${INIT_WAIT_TIMEOUT:-600}"
+WAIT_TIMEOUT="${INIT_WAIT_TIMEOUT:-900}"
 
 START_TS=$(date +%s)
 
@@ -158,6 +158,11 @@ if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>
   exit 1
 fi
 
+if ! command -v bash >/dev/null 2>&1; then
+  echo "Error: bash is required to run deploy/setup-webservice.sh." >&2
+  exit 1
+fi
+
 wait_for_shop
 
 echo "[2/7] Restoring shop settings..."
@@ -171,7 +176,9 @@ sh "$SCRIPT_DIR/remove-demo-data.sh"
 
 echo "[5/7] Preparing product images (GitHub Releases with source fallback)..."
 PYTHON_BIN=$(resolve_python)
-"$PYTHON_BIN" "$REPO_ROOT/scraper/fetch_images.py"
+if ! "$PYTHON_BIN" "$REPO_ROOT/scraper/fetch_images.py"; then
+  echo "Warning: some product images could not be fetched; continuing import (missing images will be reported by import_products.py)." >&2
+fi
 
 echo "[6/7] Importing categories, products and images via Webservice API..."
 "$PYTHON_BIN" "$REPO_ROOT/scraper/import_categories.py"

@@ -12,6 +12,7 @@ import requests
 from PIL import Image
 
 import fetch_images
+from fetcher import BlockedByRobots
 
 
 def _make_jpeg(width: int = 900, height: int = 900) -> bytes:
@@ -236,7 +237,9 @@ def test_ensure_images_handles_corrupt_zip_and_returns_missing_count_on_source_e
     fetcher = _FakeFetcher(
         {
             "https://dobrakaloria.pl/img/10-1.jpg": jpeg,
-            "https://dobrakaloria.pl/img/10-2.jpg": requests.ConnectionError("network down"),
+            "https://dobrakaloria.pl/img/10-2.jpg": RuntimeError(
+                "Nie udało się pobrać https://dobrakaloria.pl/img/10-2.jpg"
+            ),
         }
     )
 
@@ -272,3 +275,83 @@ def test_load_image_manifest_rejects_unsafe_filename(tmp_path):
     )
     with pytest.raises(ValueError, match="Unsafe image filename"):
         fetch_images.load_image_manifest(manifest)
+
+
+def test_download_from_sources_handles_blocked_by_robots_and_runtime_error(tmp_path):
+    images_dir = tmp_path / "images"
+    jpeg = _make_jpeg()
+    missing = {
+        "10-1.jpg": "https://dobrakaloria.pl/img/10-1.jpg",
+        "10-2.jpg": "https://dobrakaloria.pl/img/10-2.jpg",
+        "10-3.jpg": "https://dobrakaloria.pl/img/10-3.jpg",
+    }
+    fetcher = _FakeFetcher(
+        {
+            "https://dobrakaloria.pl/img/10-1.jpg": jpeg,
+            "https://dobrakaloria.pl/img/10-2.jpg": BlockedByRobots("https://dobrakaloria.pl/img/10-2.jpg"),
+            "https://dobrakaloria.pl/img/10-3.jpg": RuntimeError("Nie udało się pobrać 10-3"),
+        }
+    )
+
+    downloaded, failed = fetch_images.download_from_sources(missing, images_dir, fetcher=fetcher)
+    assert downloaded == 1
+    assert failed == 2
+    assert (images_dir / "10-1.jpg").is_file()
+    assert not (images_dir / "10-2.jpg").exists()
+    assert not (images_dir / "10-3.jpg").exists()
+
+
+def test_download_from_sources_handles_robots_fetch_failure(tmp_path, monkeypatch):
+    images_dir = tmp_path / "images"
+    missing = {
+        "10-1.jpg": "https://dobrakaloria.pl/img/10-1.jpg",
+        "10-2.jpg": "https://dobrakaloria.pl/img/10-2.jpg",
+    }
+
+    def _raise_connection_error(*args, **kwargs):
+        raise requests.ConnectionError("robots.txt unreachable")
+
+    monkeypatch.setattr(fetch_images.Fetcher, "for_site", classmethod(_raise_connection_error))
+    downloaded, failed = fetch_images.download_from_sources(missing, images_dir)
+    assert downloaded == 0
+    assert failed == 2
+
+
+def test_extract_expected_from_zip_enforces_uncompressed_size_limit(tmp_path, monkeypatch):
+    manifest = _write_manifest(tmp_path / "images.json", SAMPLE_MANIFEST)
+    images_dir = tmp_path / "images"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("10-1.jpg", b"\x00" * 4096)
+    compressed_zip = buf.getvalue()
+    assert len(compressed_zip) < 1024
+
+    zip_path = tmp_path / "bomb.zip"
+    zip_path.write_bytes(compressed_zip)
+    expected = fetch_images.load_image_manifest(manifest)
+
+    with pytest.raises(ValueError, match="Extracted archive exceeds"):
+        fetch_images.extract_expected_from_zip(zip_path, expected, images_dir, max_extracted_bytes=1024)
+
+    assert not (images_dir / "10-1.jpg").exists()
+    assert not (images_dir / "10-1.jpg.tmp").exists()
+
+    jpeg = _make_jpeg()
+    monkeypatch.setattr(fetch_images, "MAX_ARCHIVE_BYTES", 1024)
+    session = _FakeSession({"https://example.com/bomb.zip": _FakeResponse(200, compressed_zip)})
+    fetcher = _FakeFetcher(
+        {
+            "https://dobrakaloria.pl/img/10-1.jpg": jpeg,
+            "https://dobrakaloria.pl/img/10-2.jpg": jpeg,
+        }
+    )
+    report = fetch_images.ensure_images(
+        manifest_path=manifest,
+        images_dir=images_dir,
+        archive_urls=["https://example.com/bomb.zip"],
+        session=session,
+        fetcher=fetcher,
+    )
+    assert report["from_archive"] == 0
+    assert report["from_source"] == 2
+    assert report["missing"] == 0
