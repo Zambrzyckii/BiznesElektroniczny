@@ -1430,10 +1430,12 @@ UNLOCK TABLES;
 
 LOCK TABLES `ps_carrier` WRITE;
 /*!40000 ALTER TABLE `ps_carrier` DISABLE KEYS */;
-INSERT INTO `ps_carrier` VALUES (1,1,'Click and collect','',1,0,0,0,0,1,0,0,'',0,0,0,0,0,0.000000,0);
-INSERT INTO `ps_carrier` VALUES (2,2,'My carrier','',1,0,1,0,0,0,0,0,'',0,1,0,0,0,0.000000,0);
+INSERT INTO `ps_carrier` VALUES (1,1,'Click and collect','',0,0,0,0,0,1,0,0,'',0,0,0,0,0,0.000000,0);
+INSERT INTO `ps_carrier` VALUES (2,2,'My carrier','',0,0,1,0,0,0,0,0,'',0,1,0,0,0,0.000000,0);
 INSERT INTO `ps_carrier` VALUES (3,3,'My cheap carrier','',0,0,1,0,0,0,0,0,'',2,2,0,0,0,0.000000,0);
 INSERT INTO `ps_carrier` VALUES (4,4,'My light carrier','',0,0,1,0,0,0,0,0,'',1,3,0,0,0,0.000000,0);
+INSERT INTO `ps_carrier` VALUES (5,5,'Kurier standardowy','',1,0,0,1,0,0,0,0,'',1,4,0,0,0,0.000000,0);
+INSERT INTO `ps_carrier` VALUES (6,6,'Kurier ekspresowy','',1,0,0,1,0,0,0,0,'',1,5,0,0,0,0.000000,0);
 /*!40000 ALTER TABLE `ps_carrier` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1443,6 +1445,8 @@ INSERT INTO `ps_carrier_lang` VALUES (1,1,1,'Odbiór w sklepie');
 INSERT INTO `ps_carrier_lang` VALUES (2,1,1,'Dostawa następnego dnia!');
 INSERT INTO `ps_carrier_lang` VALUES (3,1,1,'Buy more to pay less!');
 INSERT INTO `ps_carrier_lang` VALUES (4,1,1,'The lighter the cheaper!');
+INSERT INTO `ps_carrier_lang` VALUES (5,1,1,'2-3 dni robocze');
+INSERT INTO `ps_carrier_lang` VALUES (6,1,1,'1 dzień roboczy');
 /*!40000 ALTER TABLE `ps_carrier_lang` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1455,6 +1459,8 @@ INSERT INTO `ps_carrier_zone` VALUES (3,1);
 INSERT INTO `ps_carrier_zone` VALUES (3,2);
 INSERT INTO `ps_carrier_zone` VALUES (4,1);
 INSERT INTO `ps_carrier_zone` VALUES (4,2);
+INSERT INTO `ps_carrier_zone` VALUES (5,1);
+INSERT INTO `ps_carrier_zone` VALUES (6,1);
 /*!40000 ALTER TABLE `ps_carrier_zone` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1472,6 +1478,12 @@ INSERT INTO `ps_carrier_group` VALUES (3,3);
 INSERT INTO `ps_carrier_group` VALUES (4,1);
 INSERT INTO `ps_carrier_group` VALUES (4,2);
 INSERT INTO `ps_carrier_group` VALUES (4,3);
+INSERT INTO `ps_carrier_group` VALUES (5,1);
+INSERT INTO `ps_carrier_group` VALUES (5,2);
+INSERT INTO `ps_carrier_group` VALUES (5,3);
+INSERT INTO `ps_carrier_group` VALUES (6,1);
+INSERT INTO `ps_carrier_group` VALUES (6,2);
+INSERT INTO `ps_carrier_group` VALUES (6,3);
 /*!40000 ALTER TABLE `ps_carrier_group` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1481,6 +1493,8 @@ INSERT INTO `ps_carrier_shop` VALUES (1,1);
 INSERT INTO `ps_carrier_shop` VALUES (2,1);
 INSERT INTO `ps_carrier_shop` VALUES (3,1);
 INSERT INTO `ps_carrier_shop` VALUES (4,1);
+INSERT INTO `ps_carrier_shop` VALUES (5,1);
+INSERT INTO `ps_carrier_shop` VALUES (6,1);
 /*!40000 ALTER TABLE `ps_carrier_shop` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1490,6 +1504,8 @@ INSERT INTO `ps_carrier_tax_rules_group_shop` VALUES (1,1,1);
 INSERT INTO `ps_carrier_tax_rules_group_shop` VALUES (2,1,1);
 INSERT INTO `ps_carrier_tax_rules_group_shop` VALUES (3,1,1);
 INSERT INTO `ps_carrier_tax_rules_group_shop` VALUES (4,1,1);
+INSERT INTO `ps_carrier_tax_rules_group_shop` VALUES (5,1,1);
+INSERT INTO `ps_carrier_tax_rules_group_shop` VALUES (6,1,1);
 /*!40000 ALTER TABLE `ps_carrier_tax_rules_group_shop` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1499,6 +1515,8 @@ INSERT INTO `ps_range_weight` VALUES (1,2,0.000000,10000.000000);
 INSERT INTO `ps_range_weight` VALUES (2,4,0.000000,1.000000);
 INSERT INTO `ps_range_weight` VALUES (3,4,1.000000,3.000000);
 INSERT INTO `ps_range_weight` VALUES (4,4,3.000000,10000.000000);
+INSERT INTO `ps_range_weight` VALUES (5,5,0.000000,50.000001);
+INSERT INTO `ps_range_weight` VALUES (6,6,0.000000,50.000001);
 /*!40000 ALTER TABLE `ps_range_weight` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1529,6 +1547,8 @@ INSERT INTO `ps_delivery` VALUES (13,NULL,NULL,4,0,3,1,2.000000);
 INSERT INTO `ps_delivery` VALUES (14,NULL,NULL,4,0,3,2,3.000000);
 INSERT INTO `ps_delivery` VALUES (15,NULL,NULL,4,0,4,1,5.000000);
 INSERT INTO `ps_delivery` VALUES (16,NULL,NULL,4,0,4,2,6.000000);
+INSERT INTO `ps_delivery` VALUES (18,NULL,NULL,5,NULL,5,1,12.190000);
+INSERT INTO `ps_delivery` VALUES (20,NULL,NULL,6,NULL,6,1,20.320000);
 /*!40000 ALTER TABLE `ps_delivery` ENABLE KEYS */;
 UNLOCK TABLES;
 
