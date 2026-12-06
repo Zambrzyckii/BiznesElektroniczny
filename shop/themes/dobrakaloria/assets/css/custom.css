@@ -32,9 +32,13 @@
     max-height: none;
   }
 
-  #header .header-nav .hidden-sm-down {
+  #header .header-nav .row > .hidden-sm-down {
     display: flex;
     align-items: center;
+  }
+
+  #header .header-nav #_desktop_contact_link #contact-link {
+    margin-top: 0;
   }
 }
 
