@@ -298,6 +298,10 @@ Kontrole sprawdzają metryki W3, które prowadzący mierzy przed odbiorem. Uruch
 
 Sklep ma 141 produktów zamiast 1000, bo sklep źródłowy oferuje 143, a 2 torby (ID 334 i 335) świadomie pomijamy (`docs/source-analysis.md`, ADR 0009). Wymaganie W3 dopuszcza mniej produktów, gdy źródło ma ich mniej.
 
+## Odbiór
+
+Przygotowanie stanowiska, kolejność prezentacji, sprawdzenia prowadzącego i zasady modyfikacji na żywo opisuje [docs/acceptance.md](docs/acceptance.md).
+
 ## Zespół
 
 | Imię i nazwisko | GitHub |
