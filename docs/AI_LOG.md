@@ -46,6 +46,31 @@ Dziennik prowadzimy w formacie z regulaminu przedmiotu. Wpis dodaje osoba, któr
 
 ## Refleksja zespołu
 
-Refleksja jest wspólna, spisana po konsultacji i wymianie opinii w zespole.
+Refleksja jest wspólna, spisana po konsultacji i wymianie opinii w zespole. Przykłady pochodzą z wpisów w tabeli powyżej.
 
-Narzędzia AI wykonały dużą część pracy szybciej i często lepiej, niż zrobilibyśmy to sami: scraper z testami, importery, scenariusz E2E oraz skrypty konfiguracji i kontroli przed odbiorem. Przy projekcie tej wielkości i tak trzeba wszystko kontrolować. AI nie zawsze miało rację: zdarzało mu się zepsuć tekst przy edycji, a część jego założeń wychodziła dopiero w teście na sklepie albo w recenzji drugiej osoby (np. crawler liczył powtórzenia strony logowania jako osobne strony). Dlatego każdą zmianę uruchamialiśmy u siebie, wyniki wpisywaliśmy do opisu PR-a, a scalaliśmy dopiero po recenzji człowieka. Automatyczna recenzja AI pomagała, ale jej nie zastępowała. Minusem są bardzo długie odpowiedzi, które męczą przy czytaniu i trzeba je filtrować. Najważniejszy wniosek: AI daje bardzo dużo, ale nie zdejmuje z nas odpowiedzialności za sprawdzenie, a dobrze wiedzieć, ile da się z nim zrobić.
+### Gdzie AI realnie przyspieszyło pracę
+
+- Kod, który bez AI pisalibyśmy dużo dłużej: scraper z limitem zapytań, obsługą robots.txt, parserem i testami jednostkowymi, importery przez Webservice API z testami, scenariusz E2E w Playwright oraz skrypty Docker, eksportu ustawień, kopii zapasowej i kontroli przed odbiorem.
+- Szybkie poznawanie PrestaShop: AI wskazywało, które tabele, klucze konfiguracji i pliki źródłowe są odpowiedzialne za dane zachowanie, więc nie musieliśmy przeszukiwać kodu sklepu od zera.
+- Dokumentacja i porządek: szkice ADR, README, opisy PR-ów i ten dziennik powstawały od razu razem z kodem.
+- Automatyczna recenzja PR-ów (#48) wyłapywała niespójności między kodem a dokumentacją, zanim PR trafił do człowieka.
+
+### Gdzie AI wprowadziło nas w błąd
+
+- Założenia o PrestaShop niezgodne z działającym sklepem: strona główna zwraca 302, a nie 200 (#11), instalator brał `default.xml` zamiast `pl.xml` (#31), status płatności przy odbiorze tworzy instalator, a nie moduł (#34), szablon Classic zawsze zawiera ukryty `.alert-danger` (#7), a usuwanie produktów demo zostawia osierocone stany (#17).
+- Złe źródła danych: `urllib.robotparser` nie rozumie `*` w robots.txt (#21), `og:availability` w sklepie źródłowym jest zawsze `instock` (#22), a wyszukiwanie w internecie podpowiadało błędne polskie nazwy statusu zamówienia (#8).
+- Błędy w liczeniu: stawki VAT zestawów wychodziły 8,5–10,8% (#24), limit rozmiaru zdjęć liczony w KiB zamiast kB (#25), kontrola stanów jednym `MAX(quantity)` przy wariantach i crawler liczący powtórzenia strony logowania jako osobne strony (#81).
+- Rzeczy groźne, gdyby przeszły: pusty `tables.txt` sprawiłby, że eksport zrzuciłby całą bazę razem z klientami i hasłami (#16), a zapisane strony testowe zawierały tokeny sklepu, które gitleaks zgłosił jako sekrety (#24).
+- Dokumentacja bywała nadmiarowa i powtarzalna (#2), a odpowiedzi bardzo długie, więc trzeba je było filtrować i skracać.
+
+### Czego musieliśmy nauczyć się sami
+
+- Sprawdzać każde założenie na działającym sklepie: zapytaniem do bazy, `curl` albo w przeglądarce, a nie wierzyć opisowi. Większość błędów powyżej wyszła dopiero w takim teście.
+- Recenzja człowieka i czysty klon są niezastąpione. Brak flagi SELinux `z` przy montowaniu plików wykryły dopiero recenzja człowieka na czystym klonie (#14) i uruchomienie projektu na Fedorze (#30).
+- Pracować małymi krokami: jedno issue, jeden PR, wyniki testu w opisie i wpis w tym dzienniku. Dzięki temu błąd AI zostawał w jednym PR-ze i łatwo było go cofnąć.
+- Czytać kod źródłowy PrestaShop, gdy dokumentacja i fora się nie zgadzały.
+- Pilnować bezpieczeństwa samodzielnie: nie wklejamy do AI haseł ani kluczy, a sekrety zostają w `deploy/.env` poza repozytorium.
+
+### Wniosek
+
+AI wykonało dużą część pracy szybciej i często lepiej, niż zrobilibyśmy to sami, ale przy projekcie tej wielkości i tak trzeba wszystko kontrolować. Każdą zmianę uruchamialiśmy u siebie, wyniki wpisywaliśmy do opisu PR-a, a scalaliśmy dopiero po recenzji człowieka. AI daje bardzo dużo, ale nie zdejmuje z nas odpowiedzialności za sprawdzenie, a dobrze wiedzieć, ile da się z nim zrobić.
