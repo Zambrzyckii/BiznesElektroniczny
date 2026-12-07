@@ -212,15 +212,47 @@ Testy działają w Chromium w trybie headless i akceptują certyfikat self-signe
 
 Każde uruchomienie tworzy raport HTML w `tests/playwright-report/` i raport JUnit XML w `tests/test-results/junit.xml`. Nieudany test zostawia w raporcie HTML zrzut ekranu. Raport otwiera komenda `npx playwright show-report`.
 
-Scenariusz z W4 to jeden test w `tests/scenario.spec.ts`. Każdy krok scenariusza to osobne `test.step()`, więc raport pokazuje kroki w kolejności. Kolejne kroki dopisujemy na końcu tego testu.
+Scenariusz z W4 to jeden test w `tests/scenario.spec.ts`. Kroki W4 pokrywają kolejne bloki `test.step()`, więc raport pokazuje przebieg w kolejności. Test obejmuje wszystkie 10 kroków scenariusza W4.
 
 Kroki 1 i 2 scenariusza wymagają sklepu z kategoriami i produktami zaimportowanymi według podrozdziału „Konfiguracja Webservice i import danych”, bo na samych produktach demonstracyjnych test nie znajdzie kategorii ani wyników wyszukiwania. Krok 1 otwiera kategorie „Batony” i „Mini batoniki” z mapy strony, więc nie zależy od górnego menu (menu sprawdza `deploy/verify.sh`). Z każdej kategorii dodaje do koszyka pięć różnych produktów z pierwszej strony listy, na przemian po 1 i 2 sztuki. Krok 2 wpisuje w pole wyszukiwarki frazę „baton” i dodaje jedną sztukę losowego produktu z wyników. Fraza trafia do pola, a nie do adresu, bo wejście wprost na `/index.php?controller=search&s=...` przekierowuje na `/szukaj` bez parametru `s`. Po każdym dodaniu test sprawdza okno koszyka, a na końcu porównuje koszyk w sklepie z zawartością, którą sam policzył w trakcie. Pomija produkty, których stan nie wystarcza na daną ilość. Samo dodanie produktów do koszyka w krokach 1-2 nie zmienia stanów magazynowych, natomiast złożenie zamówienia w krokach 5-8 zmniejsza stan kupionych produktów w bazie; po kilku przebiegach bez odświeżenia danych objawia się to błędem w kroku 1 (wyczerpane stany na pierwszej stronie kategorii dla `expect(added).toBe(5)`), a ponowne uruchomienie `python scraper/import_products.py` przywraca stany z importu.
 
 Kroki 3 i 4 usuwają z koszyka 3 wybrane produkty (sekwencyjnie, sprawdzając zniknięcie każdego wiersza i zachowanie ilości pozostałych produktów), a następnie rejestrują nowe konto klienta na `/index.php?controller=registration` pod unikalnym adresem `e2e-<timestamp>-<losowy>@example.com`, zaznaczając wymagane zgody formularza. Po rejestracji test sprawdza stan zalogowania w nagłówku sklepu oraz to, że koszyk nadal zawiera te same produkty i ilości.
 
-Kroki 5-8 przechodzą z koszyka do kasy, wypełniają polski adres dostawy (`ul. Testowa 10`, `00-001`, `Warszawa`, Polska `id_country=14`), wybierają po nazwie przewoźnika `Kurier ekspresowy` z #35 (bez zakładania ceny dostawy) oraz płatność przy odbiorze (`ps_cashondelivery` z #34), zaznaczają wymagane zgody regulaminowe i zatwierdzają zamówienie. Na stronie potwierdzenia test sprawdza brak alertów błędu (`.alert-danger`), obecność wybranego przewoźnika w `#order-details` oraz zapisuje numer referencyjny zamówienia w zmiennej `orderReference` na potrzeby #8. Każde uruchomienie zostawia w bazie zamówienie z kolejnym numerem faktury (status płatności przy odbiorze ma włączone generowanie faktury), a ponowny import produktów ich nie usuwa - dlatego nie uruchamiaj scenariusza przez `BASE_URL` na klastrze oddawanym do oceny bez zgody zespołu.
+Kroki 5-8 przechodzą z koszyka do kasy, wypełniają polski adres dostawy (`ul. Testowa 10`, `00-001`, `Warszawa`, Polska `id_country=14`), wybierają po nazwie przewoźnika `Kurier ekspresowy` z #35 (bez zakładania ceny dostawy) oraz płatność przy odbiorze (`ps_cashondelivery` z #34), zaznaczają wymagane zgody regulaminowe i zatwierdzają zamówienie. Na stronie potwierdzenia test sprawdza brak alertów błędu (`.alert-danger`), obecność wybranego przewoźnika w `#order-details` oraz zapisuje numer referencyjny zamówienia w zmiennej `orderReference` na potrzeby kroków 9-10. Każde uruchomienie zostawia w bazie zamówienie z kolejnym numerem faktury (status płatności przy odbiorze ma włączone generowanie faktury), a ponowny import produktów ich nie usuwa - dlatego nie uruchamiaj scenariusza przez `BASE_URL` na klastrze oddawanym do oceny bez zgody zespołu.
+
+Kroki 9-10 przechodzą do historii zamówień (`/index.php?controller=history`), odszukują wiersz zamówienia po zapisanym `orderReference` (bez widocznych alertów `.alert-danger`) i sprawdzają dokładny polski status `Oczekiwanie na płatność przy odbiorze`. Następnie test pobiera fakturę VAT PDF z linku `pdf-invoice` w tym wierszu, sprawdza brak błędu pobierania, rozszerzenie `.pdf` oraz nagłówek `%PDF`, zapisuje plik w katalogu wyników testu i dołącza go jako załącznik (`application/pdf`) do raportu Playwright HTML/JUnit, dzięki czemu można go otworzyć podczas odbioru przez `npx playwright show-report`.
 
 Domyślny limit czasu jednego testu w `tests/playwright.config.ts` to 120 s, a scenariusz w `tests/scenario.spec.ts` nadpisuje go do 300 s (zgodnie z wymaganiem W4 ≤ 5 min), żeby na wolniejszych środowiskach (np. emulacja `linux/amd64` lub zimny cache) test nie przerywał się przed końcem.
+
+## Kontrole przed odbiorem
+
+Kontrole sprawdzają metryki W3, które prowadzący mierzy przed odbiorem. Uruchamiaj je na sklepie z danymi, po `deploy/init.sh`.
+
+1. Dane w bazie: liczba produktów, brak produktów demo, stany od 0 do 10 (osobno produkty i warianty), 5–20% niedostępnych, co najmniej 4 kategorie główne z co najmniej 2 niepustymi podkategoriami, brak pustych kategorii i poprawne pozycje menu.
+
+   ```bash
+   sh deploy/verify.sh
+   ```
+
+   Każda linijka kończy się `OK` albo `FAIL`. Przy błędzie skrypt kończy się kodem 1. Zamówienia z testów E2E zmniejszają stany, więc po kilku przebiegach udział niedostępnych może przekroczyć 20%. Ponowny import przywraca stany.
+
+2. Przeglądarka: brak błędów JavaScript na stronie głównej, kategorii, produktu i w koszyku z produktem oraz crawler, który odwiedza co najmniej 200 unikalnych stron HTML (razem z zasobami, które te strony ładują) i szuka odpowiedzi 4xx/5xx oraz angielskich tekstów z instalatora. Kontrole działają osobno od scenariusza E2E, więc ich błąd nie psuje przebiegu W4. Komendy uruchamiamy z katalogu `tests/`, po instalacji z sekcji „Testy E2E”.
+
+   ```bash
+   npm run checks
+   ```
+
+   Adres sklepu przekazujesz zmienną `BASE_URL`, tak jak w testach E2E. `CRAWL_MAX_PAGES` zmienia liczbę stron do odwiedzenia (domyślnie 250), a `CRAWL_MAX` limit wszystkich zapytań razem z zasobami (domyślnie 2500). Raport HTML zapisuje się w `tests/playwright-report/checks/`.
+
+3. Sekrety w całej historii repozytorium.
+
+   ```bash
+   docker run --rm -v "$PWD":/repo zricethezav/gitleaks:v8.30.1 git /repo --redact -v
+   ```
+
+   Oczekiwany wynik to `no leaks found`.
+
+Sklep ma 141 produktów zamiast 1000, bo sklep źródłowy oferuje 143, a 2 torby (ID 334 i 335) świadomie pomijamy (`docs/source-analysis.md`, ADR 0009). Wymaganie W3 dopuszcza mniej produktów, gdy źródło ma ich mniej.
 
 ## Zespół
 

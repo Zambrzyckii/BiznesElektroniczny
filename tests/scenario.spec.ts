@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 
 async function productUrls(page: Page): Promise<string[]> {
@@ -50,7 +51,7 @@ async function readCart(page: Page): Promise<Record<string, number>> {
   return actualCart;
 }
 
-test('W4 shopping scenario', async ({ page }) => {
+test('W4 shopping scenario', async ({ page }, testInfo) => {
   test.setTimeout(300_000);
   const cart: Record<string, number> = {};
   let orderReference = '';
@@ -250,5 +251,46 @@ test('W4 shopping scenario', async ({ page }) => {
       /^[A-Z]{9}$/,
     );
     await expect(page.locator('#order-details')).toContainText(carrierName);
+  });
+
+  const orderRow = page.locator('table tbody tr').filter({
+    has: page.locator('th[scope="row"]', {
+      hasText: new RegExp(`^\\s*${orderReference}\\s*$`),
+    }),
+  });
+
+  await test.step('Check the order status in order history', async () => {
+    await page.goto('/index.php?controller=history');
+    await expect(page).toHaveURL(/historia-zamowien|controller=history/);
+    expect(await page.locator('.alert-danger:visible').allInnerTexts()).toEqual([]);
+    await expect(orderRow).toHaveCount(1);
+
+    const statusBadge = orderRow.locator('span.label-pill');
+    await expect(statusBadge).toBeVisible();
+    await expect(statusBadge).toHaveText('Oczekiwanie na płatność przy odbiorze');
+  });
+
+  await test.step('Download the VAT invoice and attach it to the test report', async () => {
+    const invoiceLink = orderRow.locator('a[href*="pdf-invoice"]');
+    await expect(invoiceLink).toHaveCount(1);
+    await expect(invoiceLink).toBeVisible();
+
+    const downloadPromise = page.waitForEvent('download', { timeout: 30_000 });
+    await invoiceLink.click();
+    const download = await downloadPromise;
+
+    expect(await download.failure()).toBeNull();
+    const filename = download.suggestedFilename();
+    expect(filename.toLowerCase()).toMatch(/\.pdf$/);
+
+    const invoicePath = testInfo.outputPath(filename);
+    await download.saveAs(invoicePath);
+    const pdfBytes = await readFile(invoicePath);
+    expect(pdfBytes.subarray(0, 4).toString('ascii')).toBe('%PDF');
+
+    await testInfo.attach(filename, {
+      path: invoicePath,
+      contentType: 'application/pdf',
+    });
   });
 });
