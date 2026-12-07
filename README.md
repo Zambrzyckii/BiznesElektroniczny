@@ -34,14 +34,14 @@ Potrzebny jest Docker z Docker Compose v2 w wersji 2.17 lub nowszej, Python 3 or
    sh deploy/init.sh
    ```
 
-   Skrypt `deploy/init.sh` jest idempotentny pod względem katalogu (ponowne uruchomienie nie tworzy duplikatów kategorii, produktów ani zdjęć, ale krok z `restore-settings.sh` nadpisuje niewyeksportowane zmiany ustawień zrobione ręcznie w panelu) i może być uruchomiony także po `docker compose -f deploy/compose.yaml up -d` bez flagi `--wait`, bo sam czeka na zakończenie instalacji sklepu i gotowość proxy HTTPS (domyślny limit oczekiwania to `900` s; można go zmienić zmienną środowiskową `INIT_WAIT_TIMEOUT`, np. `INIT_WAIT_TIMEOUT=1200 sh deploy/init.sh`). Po kolei:
+   Skrypt `deploy/init.sh` jest idempotentny pod względem katalogu (ponowne uruchomienie nie tworzy duplikatów kategorii, produktów, zdjęć ani wariantów, ale krok z `restore-settings.sh` nadpisuje niewyeksportowane zmiany ustawień zrobione ręcznie w panelu) i może być uruchomiony także po `docker compose -f deploy/compose.yaml up -d` bez flagi `--wait`, bo sam czeka na zakończenie instalacji sklepu i gotowość proxy HTTPS (domyślny limit oczekiwania to `900` s; można go zmienić zmienną środowiskową `INIT_WAIT_TIMEOUT`, np. `INIT_WAIT_TIMEOUT=1200 sh deploy/init.sh`). Po kolei:
 
    - odtwarza ustawienia sklepu z `deploy/settings/` (`deploy/restore-settings.sh`, zgodnie z ADR 0006),
    - włącza Webservice API i nadaje kluczowi `PS_WS_KEY` minimalne uprawnienia (`deploy/setup-webservice.sh`),
    - usuwa produkty demonstracyjne i puste kategorie demonstracyjne instalatora PrestaShop (`deploy/remove-demo-data.sh`),
    - przygotowuje środowisko Python (używa aktywnego Pythona z zależnościami z `scraper/requirements.txt` albo automatycznie tworzy lokalne `.venv`),
    - pobiera zdjęcia produktów (`scraper/fetch_images.py`): najpierw z archiwum `images.zip` w GitHub Releases (domyślny adres można nadpisać przez `IMAGES_ARCHIVE_URL` w środowisku lub `deploy/.env`), a gdy archiwum jest niedostępne lub niekompletne - pobiera brakujące zdjęcia z adresów źródłowych zapisanych w `scraper-results/images.json`; jeśli części zdjęć nie uda się pobrać, `init.sh` wypisuje ostrzeżenie i kontynuuje import (braki są zliczane w `images_missing`),
-   - importuje kategorie, produkty i zdjęcia przez Webservice API (`scraper/import_categories.py`, `scraper/import_products.py`),
+   - importuje kategorie, produkty, zdjęcia i warianty przez Webservice API (`scraper/import_categories.py`, `scraper/import_products.py`, `scraper/import_variants.py`),
    - ustawia górne menu na kategorie główne z importu (`deploy/configure-menu.sh`),
    - przebudowuje indeks wyszukiwania i czyści cache PrestaShop.
 
@@ -97,7 +97,15 @@ Jeśli masz już wcześniejszy plik `deploy/.env` (np. z `PS_SHOP_URL=http://loc
    python scraper/import_products.py
    ```
 
-5. Ustaw górne menu na kategorie główne z importu (identyfikatory kategorii nadaje dopiero import):
+5. Po każdym imporcie produktów dodaj warianty. Skrypt tworzy grupę atrybutów „Opakowanie” (typ radio) i warianty pięciu produktów ze stałej `VARIANTS` w `scraper/import_variants.py` (obsługuje flagi `--products`, `--shop-url`, `--stock-seed`, `--insecure` i `--ca-bundle`):
+
+   ```bash
+   python scraper/import_variants.py
+   ```
+
+   Skrypt jest idempotentny. Grupę i jej wartości dopasowuje po nazwie, a warianty po polu `reference` (`DK-<id>-<liczba sztuk>`). Wariant „1 szt.” staje się domyślny tylko przy tworzeniu, więc domyślny wariant zmieniony w panelu przetrwa kolejny przebieg. Stan magazynowy produktu z importu dzieli między jego warianty (każdy ma `0..10`), dlatego uruchamiaj skrypt po każdym `import_products.py` z tym samym `--stock-seed`. Produkt, którego nie ma w sklepie, jest odrzucany z komunikatem, żeby najpierw uruchomić `import_products.py`. Skrypt niczego nie usuwa. Klucz Webservice utworzony wcześniej nie ma uprawnień do wariantów, więc najpierw ponownie uruchom `./deploy/setup-webservice.sh`. Na końcu skrypt wypisuje raport (`created` i `updated` liczą warianty, `rejected` liczy produkty) wraz z czasem wykonania i kończy się kodem 1, gdy `rejected` jest większe od zera. Lista produktów i uzasadnienie wariantów są w `docs/adr/0012-product-variants.md`.
+
+6. Ustaw górne menu na kategorie główne z importu (identyfikatory kategorii nadaje dopiero import):
 
    ```bash
    sh deploy/configure-menu.sh
@@ -105,17 +113,9 @@ Jeśli masz już wcześniejszy plik `deploy/.env` (np. z `PS_SHOP_URL=http://loc
 
 Wszystkie te polecenia są idempotentne i można je uruchamiać wielokrotnie (ponowne uruchomienie nie dubluje kategorii, produktów ani zdjęć). Produkty są dopasowywane po polu `reference` (`DK-<id>`), stany magazynowe są losowane deterministycznie w zakresie `0..10`, a na końcu skrypt wypisuje raport (`created`, `updated`, `rejected`, `images_uploaded`, `images_skipped`, `images_missing`) wraz z czasem wykonania. Liczniki `created` i `updated` obejmują zapisane produkty, `rejected` zlicza błędy walidacji oraz niepowodzenia zapisu stanu lub wysyłki zdjęć, a brakujące pliki zdjęć na dysku są logowane jako ostrzeżenia i zliczane osobno w `images_missing`.
 
-Menu górne prowadzi do 7 kategorii głównych, a ich podkategorie rozwijają się pod nimi. Identyfikatory kategorii nadaje dopiero import, dlatego menu nie należy do eksportu ustawień. Ustawia je skrypt `deploy/configure-menu.sh`, który `deploy/init.sh` uruchamia po imporcie. Skrypt szuka kategorii po nazwach z `scraper-results/categories.json`. Po ręcznym imporcie to krok 5 z listy powyżej.
+Menu górne prowadzi do 7 kategorii głównych, a ich podkategorie rozwijają się pod nimi. Identyfikatory kategorii nadaje dopiero import, dlatego menu nie należy do eksportu ustawień. Ustawia je skrypt `deploy/configure-menu.sh`, który `deploy/init.sh` uruchamia po imporcie. Skrypt szuka kategorii po nazwach z `scraper-results/categories.json`. Po ręcznym imporcie to krok 6 z listy powyżej.
 
 Informację o plikach cookies wyświetla motyw `dobrakaloria` przy pierwszej wizycie: szablon `shop/themes/dobrakaloria/templates/_partials/cookie-notice.tpl` i skrypt `shop/themes/dobrakaloria/assets/js/custom.js`. Wybór („Akceptuję wszystkie” albo „Tylko niezbędne”) zapisuje się na 180 dni w cookie `cookie_consent`, a przycisk „Ustawienia cookies” na dole strony pozwala go zmienić. W etapie 2 skrypt GA4 ma się ładować tylko wtedy, gdy `window.cookieConsent()` zwraca `all`.
-
-4. Po każdym imporcie produktów dodaj warianty. Skrypt tworzy grupę atrybutów „Opakowanie” (typ radio) i warianty pięciu produktów ze stałej `VARIANTS` w `scraper/import_variants.py` (obsługuje flagi `--products`, `--shop-url`, `--stock-seed`, `--insecure` i `--ca-bundle`):
-
-   ```bash
-   python scraper/import_variants.py
-   ```
-
-   Skrypt jest idempotentny. Grupę i jej wartości dopasowuje po nazwie, a warianty po polu `reference` (`DK-<id>-<liczba sztuk>`). Wariant „1 szt.” staje się domyślny tylko przy tworzeniu, więc domyślny wariant zmieniony w panelu przetrwa kolejny przebieg. Stan magazynowy produktu z importu dzieli między jego warianty (każdy ma `0..10`), dlatego uruchamiaj skrypt po każdym `import_products.py` z tym samym `--stock-seed`. Produkt, którego nie ma w sklepie, jest odrzucany z komunikatem, żeby najpierw uruchomić `import_products.py`. Skrypt niczego nie usuwa. Klucz Webservice utworzony wcześniej nie ma uprawnień do wariantów, więc najpierw ponownie uruchom `./deploy/setup-webservice.sh`. Na końcu skrypt wypisuje raport (`created` i `updated` liczą warianty, `rejected` liczy produkty) wraz z czasem wykonania i kończy się kodem 1, gdy `rejected` jest większe od zera. Lista produktów i uzasadnienie wariantów są w `docs/adr/0012-product-variants.md`.
 
 ## Ustawienia sklepu
 
