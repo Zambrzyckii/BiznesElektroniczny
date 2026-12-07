@@ -98,6 +98,10 @@ Jeśli masz już wcześniejszy plik `deploy/.env` (np. z `PS_SHOP_URL=http://loc
 
 Wszystkie cztery polecenia są idempotentne i można je uruchamiać wielokrotnie (ponowne uruchomienie nie dubluje kategorii, produktów ani zdjęć). Produkty są dopasowywane po polu `reference` (`DK-<id>`), stany magazynowe są losowane deterministycznie w zakresie `0..10`, a na końcu skrypt wypisuje raport (`created`, `updated`, `rejected`, `images_uploaded`, `images_skipped`, `images_missing`) wraz z czasem wykonania. Liczniki `created` i `updated` obejmują zapisane produkty, `rejected` zlicza błędy walidacji oraz niepowodzenia zapisu stanu lub wysyłki zdjęć, a brakujące pliki zdjęć na dysku są logowane jako ostrzeżenia i zliczane osobno w `images_missing`.
 
+Menu górne prowadzi do 7 kategorii głównych, a ich podkategorie rozwijają się pod nimi. Identyfikatory kategorii nadaje dopiero import, dlatego menu nie należy do eksportu ustawień. Ustawia je skrypt `deploy/configure-menu.sh`, który `deploy/init.sh` uruchamia po imporcie. Skrypt szuka kategorii po nazwach z `scraper-results/categories.json`. Po ręcznym imporcie uruchom go sam: `sh deploy/configure-menu.sh`.
+
+Informację o plikach cookies wyświetla motyw `dobrakaloria` przy pierwszej wizycie: szablon `shop/themes/dobrakaloria/templates/_partials/cookie-notice.tpl` i skrypt `shop/themes/dobrakaloria/assets/js/custom.js`. Wybór („Akceptuję wszystkie” albo „Tylko niezbędne”) zapisuje się na 180 dni w cookie `cookie_consent`, a przycisk „Ustawienia cookies” na dole strony pozwala go zmienić. W etapie 2 skrypt GA4 ma się ładować tylko wtedy, gdy `window.cookieConsent()` zwraca `all`.
+
 ## Ustawienia sklepu
 
 Ustawienia z "Listy ustawień" w `docs/adr/0006-settings-versioning.md` leżą w repozytorium, w katalogu `deploy/settings/`. Eksport zapisuje je do plików, a odtwarzanie wgrywa je z powrotem do sklepu.
