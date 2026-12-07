@@ -311,6 +311,13 @@ def build_product_xml(
         if el is not None:
             product_el.remove(el)
 
+    # The blank schema has one empty item per association. PrestaShop runs the setter of every
+    # association sent in a POST, so an empty <combination> inserts an empty ps_product_attribute row.
+    # _set_product_categories rebuilds associations with categories only.
+    associations = product_el.find("associations")
+    if associations is not None:
+        product_el.remove(associations)
+
     _apply_common_product_fields(product_el, product, tax_group_id, default_cat_id, category_ids)
     set_element_text(product_el, "visibility", "both")
     set_element_text(product_el, "available_for_order", "1")

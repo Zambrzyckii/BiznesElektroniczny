@@ -53,7 +53,7 @@ Wybieramy dwie usługi opisane w `deploy/compose.yaml`.
 | Usługa | Obraz | Wolumen | Port na hoście | Healthcheck |
 |---|---|---|---|---|
 | `db` | `mariadb:10.11` | `db-data:/var/lib/mysql` | brak | `healthcheck.sh --connect --innodb_initialized` |
-| `shop` | własny z `shop/Dockerfile` (ADR 0008) | `shop-data:/var/www/html` oraz `./init-scripts/configure-locale.sh:/tmp/init-scripts/configure-locale.sh:ro,z` oraz `./init-scripts/configure-payments.sh:/tmp/init-scripts/configure-payments.sh:ro,z` | `8080:80` | brak katalogu `install` i odpowiedź serwera WWW |
+| `shop` | własny z `shop/Dockerfile` (ADR 0008) | `shop-data:/var/www/html` oraz skrypty startowe `./init-scripts/configure-mail.sh`, `configure-locale.sh`, `configure-payments.sh` i `configure-performance.sh` montowane do `/tmp/init-scripts/` (`:ro,z`), a także `./shop-https.conf:/etc/apache2/conf-enabled/shop-https.conf:ro,z` (ADR 0007) | `8080:80` | brak katalogu `install` i odpowiedź serwera WWW |
 
 Przyjmujemy następujące zasady.
 

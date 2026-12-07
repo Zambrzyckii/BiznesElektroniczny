@@ -44,3 +44,8 @@ scraper-results/*
 !scraper-results/sitemap.json
 !scraper-results/images.json
 !scraper-results/sample-images/
+
+# Kopie zapasowe sklepu (#18): hasła i dane klientów, nigdy w repozytorium
+backups/
+*.sql.gz
+*.tar.gz
