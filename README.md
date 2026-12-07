@@ -65,7 +65,7 @@ Dane bazy i plików sklepu leżą w nazwanych wolumenach Dockera, a nie w katalo
 
 Sklep zainstalowany przed dodaniem proxy ma w bazie `localhost:8080` i wyłączone SSL, bo `PS_DOMAIN` i `PS_ENABLE_SSL` działają tylko przy pierwszej instalacji. Taki sklep wymaga jednorazowo `down -v` i ponownego kroku 2.
 
-Motyw potomny trzymamy w `shop/themes/`, a moduły własne w `shop/modules/`. Komenda z kroku 2 za każdym razem przebudowuje obraz sklepu, a przy każdym starcie kontenera skrypt `shop/init-scripts/10-copy-shop-files.sh` kopiuje te katalogi do wolumenu `shop-data` i nadpisuje ich poprzednią wersję. Po zmianie motywu wystarczy więc ponownie uruchomić komendę z kroku 2. Plik usunięty z repozytorium zostaje w wolumenie aż do `down -v`, a zmiany tych plików zrobione w panelu znikają przy następnym starcie.
+Motyw potomny trzymamy w `shop/themes/`, moduły własne w `shop/modules/`, a logo sklepu w `shop/img/logo.png`. Komenda z kroku 2 za każdym razem przebudowuje obraz sklepu, a przy każdym starcie kontenera skrypt `shop/init-scripts/10-copy-shop-files.sh` kopiuje te katalogi i logo do wolumenu `shop-data` i nadpisuje ich poprzednią wersję. Po zmianie motywu wystarczy więc ponownie uruchomić komendę z kroku 2. Plik usunięty z repozytorium zostaje w wolumenie aż do `down -v`, a zmiany tych plików zrobione w panelu znikają przy następnym starcie.
 
 Motyw potomny `dobrakaloria` dziedziczy po motywie Classic, którego plików nie zmieniamy. Przy każdym starcie kontenera skrypt `shop/init-scripts/20-enable-theme.sh` sprawdza w bazie aktywny motyw i włącza `dobrakaloria` tylko wtedy, gdy aktywny jest inny. Po pierwszym uruchomieniu z czystego klona sklep działa więc już na motywie potomnym. Tekst i link baneru na stronie głównej oraz nazwę jego obrazu zmieniamy w jednym pliku `shop/themes/dobrakaloria/templates/index.tpl`, a sam obraz leży w `shop/themes/dobrakaloria/assets/img/`. Po zmianie wystarczy ponownie uruchomić komendę z kroku 2. Link baneru ma stały identyfikator `homepage-banner`, po którym w etapie 2 mierzymy kliknięcia w GA4, dlatego go nie zmieniamy. Zmiana `shop/themes/dobrakaloria/config/theme.yml` nie trafia do działającego sklepu, bo PrestaShop czyta kopię tego pliku zapisaną w wolumenie. Działa dopiero po `down -v`.
 
@@ -150,6 +150,8 @@ Ustawienia z "Listy ustawień" w `docs/adr/0006-settings-versioning.md` leżą w
 
 Motywu nie ma w eksporcie. Włącza go skrypt startowy `shop/init-scripts/20-enable-theme.sh` przy każdym starcie kontenera, a `restore-settings.sh` uruchomiony po nim nadpisałby go wartością z eksportu.
 
+Logo sklepu też nie ma w eksporcie. Skrypt startowy `shop/init-scripts/10-copy-shop-files.sh` kopiuje `shop/img/logo.png` na `img/logo.png` sklepu, a klucz `PS_LOGO` zostaje `logo.png`. Logo zmieniamy, podmieniając ten plik, a nie w panelu. Panel zapisuje wgrane logo pod nową nazwą i usuwa `logo.png`, a eksport nie zapisuje plików obrazów, więc na czystym klonie `PS_LOGO` wskazywałby plik, którego nie ma. Ten sam plik trafia do maili i faktur, bo klucze `PS_LOGO_MAIL` i `PS_LOGO_INVOICE` są puste.
+
 Nowa tabela albo nowy klucz trafia do `tables.txt` lub `config-keys.txt` w tym samym PR, po sprawdzeniu, że nie zawiera danych osobowych ani sekretu. Eksport zapisuje tylko pozycje z "Listy ustawień" w ADR 0006, więc nie zawiera danych klientów, haseł, kluczy API ani wartości z `deploy/.env`. Klucz, który ustawia skrypt startowy z `deploy/init-scripts/` (mechanizm "Skrypt startowy" w ADR 0006), nie trafia na listę, bo `restore-settings.sh` działa po skrypcie i nadpisałby jego wartość starszą z eksportu.
 
 ### Kiedy eksportować
@@ -228,7 +230,7 @@ Kopia zawiera hasła i dane klientów, dlatego trafia do katalogu `backups/`, kt
 
 | Katalog | Zawartość |
 |---|---|
-| `shop/` | Kod sklepu, motyw i moduły własne, Dockerfile |
+| `shop/` | Kod sklepu, motyw i moduły własne, logo, Dockerfile |
 | `scraper/` | Scraper i jego testy |
 | `scraper-results/` | Wyniki scrapowania w UTF-8 z adresami zdjęć i do 20 przykładowych zdjęć |
 | `tests/` | Testy E2E w Playwright |
@@ -284,7 +286,7 @@ Kontrole sprawdzają metryki W3, które prowadzący mierzy przed odbiorem. Uruch
 
    Każda linijka kończy się `OK` albo `FAIL`. Przy błędzie skrypt kończy się kodem 1. Zamówienia z testów E2E zmniejszają stany, więc po kilku przebiegach udział niedostępnych może przekroczyć 20%. Ponowny import przywraca stany.
 
-2. Przeglądarka: brak błędów JavaScript na stronie głównej, kategorii, produktu i w koszyku z produktem oraz crawler, który odwiedza co najmniej 200 unikalnych stron HTML (razem z zasobami, które te strony ładują) i szuka odpowiedzi 4xx/5xx oraz angielskich tekstów z instalatora. Kontrole działają osobno od scenariusza E2E, więc ich błąd nie psuje przebiegu W4. Komendy uruchamiamy z katalogu `tests/`, po instalacji z sekcji „Testy E2E”.
+2. Przeglądarka: brak błędów JavaScript na stronie głównej, kategorii, produktu i w koszyku z produktem oraz crawler, który odwiedza co najmniej 200 unikalnych stron HTML (razem z zasobami, które te strony ładują) i szuka odpowiedzi 4xx/5xx oraz angielskich tekstów z instalatora i modułów, w tym bloków `blockreassurance` i opisu zgody `ps_dataprivacy`. Crawler zaczyna od strony głównej i od strony rejestracji, na której jest ten opis. Kontrole działają osobno od scenariusza E2E, więc ich błąd nie psuje przebiegu W4. Komendy uruchamiamy z katalogu `tests/`, po instalacji z sekcji „Testy E2E”.
 
    ```bash
    npm run checks
