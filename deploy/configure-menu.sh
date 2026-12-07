@@ -1,8 +1,8 @@
 #!/bin/sh
 # Points the top menu (ps_mainmenu) at the imported main categories.
 #   sh deploy/configure-menu.sh
-# Category IDs are assigned by the import, so the menu is not part of the settings export
-# (ADR 0006, "startup script" mechanism). The script looks the categories up by the names
+# Category IDs are assigned by the import, so the menu key is not part of the settings export
+# (ADR 0006, "Lista ustawień" and restore order). The script looks the categories up by the names
 # from scraper-results/categories.json and keeps their order. deploy/init.sh runs it after
 # the import; run it by hand after a manual import.
 set -e
