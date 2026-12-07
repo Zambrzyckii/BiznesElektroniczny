@@ -311,6 +311,13 @@ def build_product_xml(
         if el is not None:
             product_el.remove(el)
 
+    # The blank schema has one empty item per association. PrestaShop runs the setter of every
+    # association sent in a POST, so an empty <combination> inserts an empty ps_product_attribute row.
+    # _set_product_categories rebuilds associations with categories only.
+    associations = product_el.find("associations")
+    if associations is not None:
+        product_el.remove(associations)
+
     _apply_common_product_fields(product_el, product, tax_group_id, default_cat_id, category_ids)
     set_element_text(product_el, "visibility", "both")
     set_element_text(product_el, "available_for_order", "1")
@@ -344,15 +351,19 @@ def update_product_xml(
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
-def _update_stock_available(
+def update_stock_available(
     session: requests.Session,
     base_url: str,
     product_id: str,
     quantity: int,
     timeout: int,
+    id_product_attribute: str | int = 0,
 ) -> None:
-    """Fetch and update the stock_available record for a product."""
-    url = f"{base_url}/api/stock_availables?filter[id_product]={product_id}&filter[id_product_attribute]=0&display=full"
+    """Fetch and update the stock_available record for a product or one of its combinations."""
+    url = (
+        f"{base_url}/api/stock_availables?filter[id_product]={product_id}"
+        f"&filter[id_product_attribute]={id_product_attribute}&display=full"
+    )
     resp = session.get(url, timeout=timeout)
     raise_for_status_with_body(resp)
 
@@ -599,7 +610,7 @@ def import_products(
                 existing_products[ref] = product_id
                 created += 1
 
-            _update_stock_available(session, base_url, product_id, stock_quantities[ref], timeout)
+            update_stock_available(session, base_url, product_id, stock_quantities[ref], timeout)
 
             if images_manifest is not None and images_dir is not None:
                 image_paths, missing_paths = resolve_product_image_paths(product, images_manifest, images_dir)
