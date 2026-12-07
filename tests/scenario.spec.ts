@@ -180,11 +180,16 @@ test('W4 shopping scenario', async ({ page }) => {
     await addressForm.locator('input[name="postcode"]').fill('00-001');
     await addressForm.locator('input[name="city"]').fill('Warszawa');
 
+    const deliveryConfirmButton = page.locator(
+      '#checkout-delivery-step button[name="confirmDeliveryOption"]',
+    );
+    const addressErrors = page.locator(
+      '#notifications .alert-danger:visible, #checkout-addresses-step .alert-danger:visible',
+    );
     await addressStep.locator('button[name="confirm-addresses"]').click();
-    await expect(
-      page.locator('#checkout-delivery-step button[name="confirmDeliveryOption"]'),
-    ).toBeVisible({ timeout: 15_000 });
-    await expect(addressStep.locator('.alert-danger:visible')).toHaveCount(0);
+    await expect(deliveryConfirmButton.or(addressErrors).first()).toBeVisible({ timeout: 15_000 });
+    expect(await addressErrors.allInnerTexts()).toEqual([]);
+    await expect(deliveryConfirmButton).toBeVisible();
   });
 
   const carrierName = 'Kurier ekspresowy';
@@ -203,11 +208,14 @@ test('W4 shopping scenario', async ({ page }) => {
     await carrierRadio.check();
     await expect(carrierRadio).toBeChecked();
 
+    const paymentOptions = page.locator('#checkout-payment-step .payment-options');
+    const deliveryErrors = page.locator(
+      '#notifications .alert-danger:visible, #checkout-delivery-step .alert-danger:visible',
+    );
     await deliveryStep.locator('button[name="confirmDeliveryOption"]').click();
-    await expect(page.locator('#checkout-payment-step .payment-options')).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(deliveryStep.locator('.alert-danger:visible')).toHaveCount(0);
+    await expect(paymentOptions.or(deliveryErrors).first()).toBeVisible({ timeout: 15_000 });
+    expect(await deliveryErrors.allInnerTexts()).toEqual([]);
+    await expect(paymentOptions).toBeVisible();
   });
 
   await test.step('Pay with cash on delivery and confirm the order', async () => {
@@ -237,8 +245,10 @@ test('W4 shopping scenario', async ({ page }) => {
     await expect(page.locator('.alert-danger')).toHaveCount(0);
 
     const referenceText = (await page.locator('#order-reference-value').textContent()) ?? '';
-    orderReference = (referenceText.split(':')[1] ?? '').trim();
-    expect(orderReference).toMatch(/^[A-Z0-9]{6,}$/);
+    orderReference = referenceText.match(/\b[A-Z]{9}\b/)?.[0] ?? '';
+    expect(orderReference, `Unexpected order reference text: ${referenceText}`).toMatch(
+      /^[A-Z]{9}$/,
+    );
     await expect(page.locator('#order-details')).toContainText(carrierName);
   });
 });
