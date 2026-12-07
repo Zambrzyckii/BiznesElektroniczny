@@ -55,9 +55,9 @@ Wybieramy własny obraz sklepu zbudowany z `shop/Dockerfile`. Dodajemy pliki z t
 | Plik | Rola |
 |---|---|
 | `shop/Dockerfile` | Bazuje na `prestashop/prestashop:8.2.8-8.1-apache` i kopiuje pliki do obrazu. Nie ma `RUN`, `CMD`, `ENTRYPOINT` ani `VOLUME`, więc `CMD` z obrazu bazowego zostaje. |
-| `shop/init-scripts/10-copy-shop-files.sh` | Przy każdym starcie kopiuje `themes/` i `modules/` do `/var/www/html` i ustawia właściciela `www-data`. |
+| `shop/init-scripts/10-copy-shop-files.sh` | Przy każdym starcie kopiuje `themes/` i `modules/` do `/var/www/html`, nadpisuje `img/logo.png` plikiem `shop/img/logo.png` (#93) i ustawia właściciela `www-data`. |
 | `shop/init-scripts/20-enable-theme.sh` | Przy każdym starcie sprawdza `ps_shop.theme_name` i włącza motyw potomny przez `prestashop:theme:enable`, gdy aktywny jest inny motyw (#37). |
-| `shop/init-scripts/30-fix-reassurance-icons.sh` | Przy starcie usuwa nadmiarowy wiodący ukośnik (`//modules/...`) ze ścieżek ikon modułu `blockreassurance` (#86). |
+| `shop/init-scripts/30-fix-reassurance-icons.sh` | Przy starcie usuwa nadmiarowy wiodący ukośnik (`//modules/...`) ze ścieżek ikon modułu `blockreassurance` (#86). Od #93 moduł jest wyłączony, więc poprawka nie ma widocznego efektu, a skrypt zostaje bez zmian. |
 | `shop/init-scripts/40-fix-productcomments.sh` | Przy starcie poprawia reindeksację tablicy `id_products` (`array_values`) w `CommentGrade.php` modułu `productcomments`, usuwając błąd HTTP 500 przy duplikatach (#9). |
 | `shop/themes/.gitkeep` i `shop/modules/.gitkeep` | Utrzymują puste katalogi w repozytorium. |
 | `.gitattributes` | Wymusza końce linii LF w plikach `*.sh`, bo skrypt z CRLF nie uruchomi się w kontenerze. |
