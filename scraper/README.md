@@ -20,6 +20,7 @@ i zapisuje je w `../scraper-results/` jako JSON w UTF-8.
 | `webservice_client.py` | wspólny klient PrestaShop Webservice API (konfiguracja z `.env`, TLS, pomocnicy XML i slugów) |
 | `import_categories.py` | idempotentny import drzewa kategorii z `categories.json` przez Webservice API |
 | `import_products.py` | idempotentny import produktów (ceny, VAT, waga, stany, zdjęcia) z raportem i pomiarem czasu |
+| `import_promotions.py` | idempotentny import promocji (cen specyficznych) dla produktów z ceną przed obniżką, z raportem |
 | `import_variants.py` | idempotentne warianty pięciu produktów (grupa „Opakowanie”, ceny, wagi i osobne stany wariantów) przez Webservice API |
 | `tests/` | testy jednostkowe na stronach zapisanych w `tests/fixtures/`; `test_wyniki.py` sprawdza zapisane wyniki pod kątem W2 |
 
