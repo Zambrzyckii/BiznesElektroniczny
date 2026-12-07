@@ -223,13 +223,13 @@ Kontrole sprawdzają metryki W3, które prowadzący mierzy przed odbiorem. Uruch
 
    Każda linijka kończy się `OK` albo `FAIL`. Przy błędzie skrypt kończy się kodem 1. Zamówienia z testów E2E zmniejszają stany, więc po kilku przebiegach udział niedostępnych może przekroczyć 20%. Ponowny import przywraca stany.
 
-2. Przeglądarka: brak błędów JavaScript na stronie głównej, kategorii, produktu i w koszyku z produktem oraz crawler, który odwiedza  i szuka odpowiedzi 4xx/5xx oraz angielskich tekstów z instalatora. Kontrole działają osobno od scenariusza E2E, więc ich błąd nie psuje przebiegu W4. Komendy uruchamiamy z katalogu `tests/`, po instalacji z sekcji „Testy E2E”.
+2. Przeglądarka: brak błędów JavaScript na stronie głównej, kategorii, produktu i w koszyku z produktem oraz crawler, który odwiedza co najmniej 200 unikalnych stron HTML (razem z zasobami, które te strony ładują) i szuka odpowiedzi 4xx/5xx oraz angielskich tekstów z instalatora. Kontrole działają osobno od scenariusza E2E, więc ich błąd nie psuje przebiegu W4. Komendy uruchamiamy z katalogu `tests/`, po instalacji z sekcji „Testy E2E”.
 
    ```bash
    npm run checks
    ```
 
-   Adres sklepu przekazujesz zmienną `BASE_URL`, tak jak w testach E2E. co najmniej 200 unikalnych stron HTML (razem z zasobami, które te strony ładują) Raport HTML zapisuje się w `tests/playwright-report/checks/`.
+   Adres sklepu przekazujesz zmienną `BASE_URL`, tak jak w testach E2E. `CRAWL_MAX_PAGES` zmienia liczbę stron do odwiedzenia (domyślnie 250), a `CRAWL_MAX` limit wszystkich zapytań razem z zasobami (domyślnie 2500). Raport HTML zapisuje się w `tests/playwright-report/checks/`.
 
 3. Sekrety w całej historii repozytorium.
 
