@@ -2,6 +2,7 @@
 
 - **Status:** zaakceptowana
 - **Data:** 2026-11-17
+- **Uwaga:** Od [#94](https://github.com/Zambrzyckii/BiznesElektroniczny/issues/94) proxy publikuje porty tylko na `127.0.0.1` (`127.0.0.1:80:80` i `127.0.0.1:443:443` zamiast `80:80` i `443:443` z tabeli poniżej), więc sklep nie otwiera się z innych komputerów w sieci.
 
 ## Kontekst
 
