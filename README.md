@@ -34,14 +34,14 @@ Potrzebny jest Docker z Docker Compose v2 w wersji 2.17 lub nowszej, Python 3 or
    sh deploy/init.sh
    ```
 
-   Skrypt `deploy/init.sh` jest idempotentny pod względem katalogu (ponowne uruchomienie nie tworzy duplikatów kategorii, produktów ani zdjęć, ale krok z `restore-settings.sh` nadpisuje niewyeksportowane zmiany ustawień zrobione ręcznie w panelu) i może być uruchomiony także po `docker compose -f deploy/compose.yaml up -d` bez flagi `--wait`, bo sam czeka na zakończenie instalacji sklepu i gotowość proxy HTTPS (domyślny limit oczekiwania to `900` s; można go zmienić zmienną środowiskową `INIT_WAIT_TIMEOUT`, np. `INIT_WAIT_TIMEOUT=1200 sh deploy/init.sh`). Po kolei:
+   Skrypt `deploy/init.sh` jest idempotentny pod względem katalogu (ponowne uruchomienie nie tworzy duplikatów kategorii, produktów, zdjęć, promocji ani wariantów, ale krok z `restore-settings.sh` nadpisuje niewyeksportowane zmiany ustawień zrobione ręcznie w panelu) i może być uruchomiony także po `docker compose -f deploy/compose.yaml up -d` bez flagi `--wait`, bo sam czeka na zakończenie instalacji sklepu i gotowość proxy HTTPS (domyślny limit oczekiwania to `900` s; można go zmienić zmienną środowiskową `INIT_WAIT_TIMEOUT`, np. `INIT_WAIT_TIMEOUT=1200 sh deploy/init.sh`). Po kolei:
 
    - odtwarza ustawienia sklepu z `deploy/settings/` (`deploy/restore-settings.sh`, zgodnie z ADR 0006),
    - włącza Webservice API i nadaje kluczowi `PS_WS_KEY` minimalne uprawnienia (`deploy/setup-webservice.sh`),
    - usuwa produkty demonstracyjne i puste kategorie demonstracyjne instalatora PrestaShop (`deploy/remove-demo-data.sh`),
    - przygotowuje środowisko Python (używa aktywnego Pythona z zależnościami z `scraper/requirements.txt` albo automatycznie tworzy lokalne `.venv`),
    - pobiera zdjęcia produktów (`scraper/fetch_images.py`): najpierw z archiwum `images.zip` w GitHub Releases (domyślny adres można nadpisać przez `IMAGES_ARCHIVE_URL` w środowisku lub `deploy/.env`), a gdy archiwum jest niedostępne lub niekompletne - pobiera brakujące zdjęcia z adresów źródłowych zapisanych w `scraper-results/images.json`; jeśli części zdjęć nie uda się pobrać, `init.sh` wypisuje ostrzeżenie i kontynuuje import (braki są zliczane w `images_missing`),
-   - importuje kategorie, produkty i zdjęcia przez Webservice API (`scraper/import_categories.py`, `scraper/import_products.py`),
+   - importuje kategorie, produkty, zdjęcia, promocje i warianty przez Webservice API (`scraper/import_categories.py`, `scraper/import_products.py`, `scraper/import_promotions.py`, `scraper/import_variants.py`),
    - ustawia górne menu na kategorie główne z importu (`deploy/configure-menu.sh`),
    - przebudowuje indeks wyszukiwania i czyści cache PrestaShop.
 
@@ -73,7 +73,7 @@ Domyślnie wszystkie poniższe kroki wykonuje automatycznie jedna komenda `sh de
 
 Jeśli masz już wcześniejszy plik `deploy/.env` (np. z `PS_SHOP_URL=http://localhost:8080`), przepisz z `deploy/.env.example` linie `PS_SHOP_URL`, `PS_SSL_VERIFY` i opcjonalnie `IMAGES_ARCHIVE_URL`, a następnie ponownie uruchom `./deploy/setup-webservice.sh` (lub cały `sh deploy/init.sh`), aby dodać kluczowi uprawnienia `countries` i `images`.
 
-1. Włącz Webservice i nadaj kluczowi minimalne uprawnienia (`categories` i `products`: `GET`, `POST`, `PUT`; `images`: `GET`, `POST`; `stock_availables`: `GET`, `PUT`; `countries`, `tax_rule_groups`, `tax_rules`, `taxes`: `GET`). Skrypt odrzuca klucze inne niż 32 znaki alfanumeryczne oraz przykładową wartość z `deploy/.env.example`:
+1. Włącz Webservice i nadaj kluczowi minimalne uprawnienia (`categories` i `products`: `GET`, `POST`, `PUT`; `images`: `GET`, `POST`; `stock_availables`: `GET`, `PUT`; `combinations`: `GET`, `POST`, `PUT`; `product_options` i `product_option_values`: `GET`, `POST`; `countries`, `tax_rule_groups`, `tax_rules`, `taxes`: `GET`; `specific_prices`: `GET`, `POST`, `PUT`). Skrypt odrzuca klucze inne niż 32 znaki alfanumeryczne oraz przykładową wartość z `deploy/.env.example`:
 
    ```bash
    ./deploy/setup-webservice.sh
@@ -97,7 +97,25 @@ Jeśli masz już wcześniejszy plik `deploy/.env` (np. z `PS_SHOP_URL=http://loc
    python scraper/import_products.py
    ```
 
-5. Ustaw górne menu na kategorie główne z importu (identyfikatory kategorii nadaje dopiero import):
+5. Po imporcie produktów utwórz promocje (obsługuje flagi `--products`, `--shop-url`, `--insecure` i `--ca-bundle`). Uruchamiaj go dopiero po kroku 4, bo skrypt szuka produktów w sklepie po `reference`. Na stosie skonfigurowanym wcześniej uruchom najpierw ponownie `./deploy/setup-webservice.sh`, żeby klucz dostał uprawnienie `specific_prices`:
+
+   ```bash
+   python scraper/import_promotions.py
+   ```
+
+   Skrypt tworzy jedną promocję dla każdego produktu, którego `old_price_gross` jest wyższe niż `price_gross` w `scraper-results/products.json` (obecnie 64 produkty). Sklep pokazuje wtedy przekreśloną cenę ze źródła sprzed obniżki, rabat i aktualną cenę ze źródła, co do grosza. Skrypt jest idempotentny, więc ponowne uruchomienie aktualizuje promocje i ich nie dubluje. Jego raport zawiera `selected`, `created`, `updated` i `rejected`, a kod wyjścia to 1, gdy cokolwiek odrzucono. Promocje produktów, które po ponownym scrapowaniu straciły cenę przed obniżką, zostają w sklepie, bo klucz nie ma uprawnienia `DELETE` dla `specific_prices`. Cena stała takiej promocji przesłania nową cenę bazową z `import_products.py`, więc produkt dalej pokazuje starą przekreśloną cenę, rabat i starą cenę promocyjną zamiast nowej ceny ze źródła.
+
+   Strona produktu i listy produktów pokazują przy każdej promocji linię "Najniższa cena z 30 dni przed obniżką" z ceną sprzed obniżki. Uzasadnienie jest w `docs/adr/0011-promotions-omnibus.md`. Promocji nie odtwarza migawka ustawień z sekcji "Ustawienia sklepu", tylko ten krok.
+
+6. Po każdym imporcie produktów dodaj warianty. Skrypt tworzy grupę atrybutów „Opakowanie” (typ radio) i warianty pięciu produktów ze stałej `VARIANTS` w `scraper/import_variants.py` (obsługuje flagi `--products`, `--shop-url`, `--stock-seed`, `--insecure` i `--ca-bundle`):
+
+   ```bash
+   python scraper/import_variants.py
+   ```
+
+   Skrypt jest idempotentny. Grupę i jej wartości dopasowuje po nazwie, a warianty po polu `reference` (`DK-<id>-<liczba sztuk>`). Wariant „1 szt.” staje się domyślny tylko przy tworzeniu, więc domyślny wariant zmieniony w panelu przetrwa kolejny przebieg. Stan magazynowy produktu z importu dzieli między jego warianty (każdy ma `0..10`), dlatego uruchamiaj skrypt po każdym `import_products.py` z tym samym `--stock-seed`. Produkt, którego nie ma w sklepie, jest odrzucany z komunikatem, żeby najpierw uruchomić `import_products.py`. Skrypt niczego nie usuwa. Klucz Webservice utworzony wcześniej nie ma uprawnień do wariantów, więc najpierw ponownie uruchom `./deploy/setup-webservice.sh`. Na końcu skrypt wypisuje raport (`created` i `updated` liczą warianty, `rejected` liczy produkty) wraz z czasem wykonania i kończy się kodem 1, gdy `rejected` jest większe od zera. Lista produktów i uzasadnienie wariantów są w `docs/adr/0012-product-variants.md`.
+
+7. Ustaw górne menu na kategorie główne z importu (identyfikatory kategorii nadaje dopiero import):
 
    ```bash
    sh deploy/configure-menu.sh
@@ -105,7 +123,7 @@ Jeśli masz już wcześniejszy plik `deploy/.env` (np. z `PS_SHOP_URL=http://loc
 
 Wszystkie te polecenia są idempotentne i można je uruchamiać wielokrotnie (ponowne uruchomienie nie dubluje kategorii, produktów ani zdjęć). Produkty są dopasowywane po polu `reference` (`DK-<id>`), stany magazynowe są losowane deterministycznie w zakresie `0..10`, a na końcu skrypt wypisuje raport (`created`, `updated`, `rejected`, `images_uploaded`, `images_skipped`, `images_missing`) wraz z czasem wykonania. Liczniki `created` i `updated` obejmują zapisane produkty, `rejected` zlicza błędy walidacji oraz niepowodzenia zapisu stanu lub wysyłki zdjęć, a brakujące pliki zdjęć na dysku są logowane jako ostrzeżenia i zliczane osobno w `images_missing`.
 
-Menu górne prowadzi do 7 kategorii głównych, a ich podkategorie rozwijają się pod nimi. Identyfikatory kategorii nadaje dopiero import, dlatego menu nie należy do eksportu ustawień. Ustawia je skrypt `deploy/configure-menu.sh`, który `deploy/init.sh` uruchamia po imporcie. Skrypt szuka kategorii po nazwach z `scraper-results/categories.json`. Po ręcznym imporcie to krok 5 z listy powyżej.
+Menu górne prowadzi do 7 kategorii głównych, a ich podkategorie rozwijają się pod nimi. Identyfikatory kategorii nadaje dopiero import, dlatego menu nie należy do eksportu ustawień. Ustawia je skrypt `deploy/configure-menu.sh`, który `deploy/init.sh` uruchamia po imporcie. Skrypt szuka kategorii po nazwach z `scraper-results/categories.json`. Po ręcznym imporcie to krok 7 z listy powyżej.
 
 Informację o plikach cookies wyświetla motyw `dobrakaloria` przy pierwszej wizycie: szablon `shop/themes/dobrakaloria/templates/_partials/cookie-notice.tpl` i skrypt `shop/themes/dobrakaloria/assets/js/custom.js`. Wybór („Akceptuję wszystkie” albo „Tylko niezbędne”) zapisuje się na 180 dni w cookie `cookie_consent`, a przycisk „Ustawienia cookies” na dole strony pozwala go zmienić. W etapie 2 skrypt GA4 ma się ładować tylko wtedy, gdy `window.cookieConsent()` zwraca `all`.
 
@@ -177,6 +195,28 @@ Po odtworzeniu sprawdź wynik. Uruchom eksport jeszcze raz, a potem `git status 
 - Działający stos z `deploy/compose.yaml` i plik `deploy/.env`.
 - Powłoka POSIX `sh`, czyli Linux, macOS albo WSL.
 - Skrypty same przechodzą do katalogu `deploy/`. Przy nazwie stosu innej niż domyślna ustaw najpierw `COMPOSE_PROJECT_NAME`.
+
+## Kopia zapasowa i odtwarzanie
+
+Kopia obejmuje zrzut bazy, cały katalog sklepu z wolumenu `shop-data` (zdjęcia produktów, moduły, motywy, `app/config/parameters.php`) bez cache i logów oraz plik `deploy/.env`. Eksport ustawień z sekcji „Ustawienia sklepu” to co innego: w repozytorium leżą tylko wybrane ustawienia, bez danych klientów i sekretów, a kopia zapasowa zawiera wszystko i zostaje na Twoim komputerze.
+
+Kopia zawiera hasła i dane klientów, dlatego trafia do katalogu `backups/`, który jest w `.gitignore`. Nie przenoś jej do repozytorium, chmury ani narzędzi AI.
+
+1. Na działającym sklepie utwórz kopię.
+
+   ```bash
+   sh deploy/backup.sh
+   ```
+
+   Skrypt zapisuje katalog `backups/<data-godzina>/` z plikami `db.sql.gz`, `shop.tar.gz`, `.env`, `manifest.txt` i `checksums.sha256`, a na końcu wypisuje komendę odtworzenia.
+
+2. Odtwórz sklep z kopii, także na czystym klonie.
+
+   ```bash
+   sh deploy/restore-backup.sh backups/<data-godzina>
+   ```
+
+   Odtwarzanie usuwa obecne dane sklepu (`down -v`), więc pyta o potwierdzenie. Opcja `-y` pomija pytanie. Plik `deploy/.env` musi być taki sam jak w kopii, bo odtworzony `parameters.php` zawiera hasło do bazy z kopii. Gdy `deploy/.env` nie istnieje, skrypt kopiuje go z kopii, a gdy się różni, przerywa. Pliki sklepu trafiają do pustego wolumenu przed startem sklepu, więc obraz pomija instalator, a cały proces trwa kilka minut. Na końcu skrypt sprawdza stronę główną i liczbę produktów oraz wypisuje czas.
 
 ## Struktura repozytorium
 
