@@ -21,7 +21,7 @@ Regulamin wymaga 48 h, zostawiamy dobę zapasu. Po tagu niczego nie scalamy.
 
 | Co | Jak | Sprawdzenie |
 |---|---|---|
-| Sklep | `docker compose -f deploy/compose.yaml up -d --wait` | `docker compose -f deploy/compose.yaml ps`: `db`, `shop`, `mailpit` mają `healthy`, `proxy` ma `Up` |
+| Sklep | `docker compose -f deploy/compose.yaml up -d --wait` | `docker compose -f deploy/compose.yaml ps`: `db`, `shop`, `mailpit` i `proxy` mają `healthy` |
 | Dane | `sh deploy/init.sh` (jeśli sklep jest świeży) | `sh deploy/verify.sh`: same `OK` |
 | Testy E2E | w `tests/`: `npm ci` i `npx playwright install chromium` (raz) | `npx playwright test --list` pokazuje scenariusz |
 
@@ -54,7 +54,31 @@ Pliki otwarte w edytorze: `README.md`, `deploy/compose.yaml`, `deploy/proxy.conf
 
 ### Darmowa dostawa (powyżej 2000 zł) i limit wagi (powyżej 50 kg)
 
-W danych nie ma produktu droższego niż 2000 zł ani cięższego niż 50 kg (najdroższy „Duży zestaw grillowy -15%” kosztuje 106,98 zł i waży 2,54 kg), a stan każdego produktu to najwyżej 10 sztuk. Progi pokazujemy koszykiem z kilku produktów. Listę generujemy po imporcie, bo ceny i stany zależą od danych:
+Progi pokazujemy wariantem „Karton 125 szt. (25 kg)” produktu DK-303 (ADR 0012). Karton kosztuje 1623,75 zł i waży 25 kg, a `import_variants.py` zostawia w stanie co najmniej 3 kartony. Przewoźnicy z #35 mają zakres wagi od 0 do 50,000001 kg.
+
+| Koszyk | Wartość | Waga | Oczekiwany wynik |
+|---|---|---|---|
+| 2 kartony DK-303 | 3247,50 zł | 50 kg | darmowa dostawa (koszt 0 zł), przewoźnik jest dostępny |
+| 3 kartony DK-303 | 4871,25 zł | 75 kg | przy wyborze dostawy brak przewoźnika dla tego koszyka |
+
+Koszyk zawiera wyłącznie kartony, bo każda dodatkowa sztuka przy 2 kartonach przekroczy zakres 50 kg. Karton znajdziemy w wyszukiwarce po nazwie produktu DK-303 albo po referencji wariantu:
+
+```bash
+docker compose -f deploy/compose.yaml exec -T db sh -c 'mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE"' <<'SQL'
+SELECT pa.id_product, pl.name, pa.reference, sa.quantity
+FROM ps_product_attribute pa
+JOIN ps_product_lang pl ON pl.id_product = pa.id_product AND pl.id_shop = 1
+  AND pl.id_lang = (SELECT CAST(value AS UNSIGNED) FROM ps_configuration WHERE name = 'PS_LANG_DEFAULT' LIMIT 1)
+JOIN ps_stock_available sa ON sa.id_product_attribute = pa.id_product_attribute
+WHERE pa.reference = 'DK-303-125';
+SQL
+```
+
+Oczekiwany wynik: jeden wiersz z referencją `DK-303-125` i stanem co najmniej 3.
+
+- Po pokazie: usuń kartony z koszyka (nie składaj zamówienia, żeby nie zmieniać stanów).
+
+Karton jest rozwiązaniem tymczasowym (ADR 0012). Jeśli prowadzący go nie zaakceptuje, progi pokazujemy koszykiem z kilku zwykłych produktów. Listę generujemy po imporcie, bo ceny i stany zależą od danych:
 
 ```bash
 docker compose -f deploy/compose.yaml exec -T db sh -c 'mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE"' <<'SQL'
@@ -73,14 +97,6 @@ SQL
 
 - Darmowa dostawa: dodaj kolejno produkty z góry listy w ilości ze stanu, aż wartość koszyka przekroczy 2000 zł. Oczekiwany wynik: koszt dostawy 0 zł.
 - Limit wagi: posortuj tę samą listę po `p.weight DESC` i dodawaj produkty, aż waga przekroczy 50 kg. Oczekiwany wynik: przy wyborze dostawy brak przewoźnika dla tego koszyka.
-- Po pokazie: usuń produkty z koszyka (nie składaj zamówienia, żeby nie zmieniać stanów).
-
-Wybrany koszyk (uzupełnić po imporcie na wersji `etap1`):
-
-| Cel | Produkty i ilości | Suma |
-|---|---|---|
-| > 2000 zł | | |
-| > 50 kg | | |
 
 ### Przekierowanie HTTP na HTTPS
 
@@ -112,9 +128,10 @@ Oczekiwany wynik: skrypt kończy się komunikatem `Restore finished in <czas>s`,
 
 | Metryka | Komenda | Oczekiwany wynik |
 |---|---|---|
-| dane w bazie (W3) | `sh deploy/verify.sh` | same `OK` |
+| dane w bazie (W3) | `sh deploy/verify.sh` (po testach E2E najpierw `sh deploy/init.sh`, bo zamówienia z testów zmniejszają stany) | same `OK` |
 | błędy HTTP i JS (W3) | `npm run checks` w `tests/` | 2 testy zielone |
 | Lighthouse Performance (W3) | `npx lighthouse@13 https://localhost --preset=desktop --only-categories=performance --chrome-flags="--headless=new --ignore-certificate-errors"` | ≥ 60 |
+| Lighthouse Accessibility (D1) | to samo z `--only-categories=accessibility` | ≥ 85 |
 | testy E2E (W4) | `npx playwright test` w `tests/`, 3 razy | 3 z 3 zielone, każdy przebieg ≤ 5 min |
 | sekrety (W1) | `docker run --rm -v "$PWD":/repo zricethezav/gitleaks:v8.30.1 git /repo --redact -v` | `no leaks found` |
 
@@ -140,4 +157,4 @@ Przykładowe zadania z regulaminu i gdzie zacząć:
 | Krok E2E dla strony Regulamin | `tests/scenario.spec.ts` |
 | Zepsuta zmienna lub port w kontenerze | `deploy/compose.yaml`, `deploy/.env`, `docker compose -f deploy/compose.yaml logs <usługa>` |
 | Treść lub link baneru | `shop/themes/dobrakaloria/templates/index.tpl`, potem `docker compose -f deploy/compose.yaml up -d --wait` |
-| Nowy wariant produktu | panel: Katalog → Produkty → Kombinacje |
+| Nowy wariant produktu | panel: Katalog → Produkty → Kombinacje albo nowa krotka w `VARIANTS` w `scraper/import_variants.py` i `python scraper/import_variants.py` |
