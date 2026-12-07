@@ -1565,14 +1565,14 @@ UNLOCK TABLES;
 LOCK TABLES `ps_link_block` WRITE;
 /*!40000 ALTER TABLE `ps_link_block` DISABLE KEYS */;
 INSERT INTO `ps_link_block` VALUES (1,48,0,'{\"cms\":[false],\"product\":[\"prices-drop\",\"new-products\",\"best-sales\"],\"static\":[false]}');
-INSERT INTO `ps_link_block` VALUES (2,48,1,'{\"cms\":[\"1\",\"2\",\"3\",\"4\",\"5\"],\"product\":[false],\"static\":[\"contact\",\"sitemap\",\"stores\"]}');
+INSERT INTO `ps_link_block` VALUES (2,48,1,'{\"cms\":[\"1\",\"2\",\"3\",\"4\",\"5\"],\"product\":[false],\"static\":[\"contact\",\"sitemap\"]}');
 /*!40000 ALTER TABLE `ps_link_block` ENABLE KEYS */;
 UNLOCK TABLES;
 
 LOCK TABLES `ps_link_block_lang` WRITE;
 /*!40000 ALTER TABLE `ps_link_block_lang` DISABLE KEYS */;
-INSERT INTO `ps_link_block_lang` VALUES (1,1,'Products',NULL);
-INSERT INTO `ps_link_block_lang` VALUES (2,1,'Our company',NULL);
+INSERT INTO `ps_link_block_lang` VALUES (1,1,'Produkty',NULL);
+INSERT INTO `ps_link_block_lang` VALUES (2,1,'Nasza firma',NULL);
 /*!40000 ALTER TABLE `ps_link_block_lang` ENABLE KEYS */;
 UNLOCK TABLES;
 
