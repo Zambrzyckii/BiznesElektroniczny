@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
+  testIgnore: 'checks/**',
   timeout: 120_000,
   reporter: [
     ['list'],

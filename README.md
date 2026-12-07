@@ -207,6 +207,36 @@ Kroki 1 i 2 scenariusza wymagają sklepu z kategoriami i produktami zaimportowan
 
 Kroki 3 i 4 usuwają z koszyka 3 wybrane produkty (sekwencyjnie, sprawdzając zniknięcie każdego wiersza i zachowanie ilości pozostałych produktów), a następnie rejestrują nowe konto klienta na `/index.php?controller=registration` pod unikalnym adresem `e2e-<timestamp>-<losowy>@example.com`, zaznaczając wymagane zgody formularza. Po rejestracji test sprawdza stan zalogowania w nagłówku sklepu oraz to, że koszyk nadal zawiera te same produkty i ilości. Cały scenariusz w `tests/scenario.spec.ts` ma limit czasu 300 s (zgodny z wymaganiem W4 ≤ 5 min), żeby na wolniejszych środowiskach (np. emulacja `linux/amd64` lub zimny cache) nie przerywał się na 120 s z konfiguracji bazowej.
 
+## Kontrole przed odbiorem
+
+Kontrole sprawdzają metryki W3, które prowadzący mierzy przed odbiorem. Uruchamiaj je na sklepie z danymi, po `deploy/init.sh`.
+
+1. Dane w bazie: liczba produktów, brak produktów demo, stany od 0 do 10 (osobno produkty i warianty), 5–20% niedostępnych, co najmniej 4 kategorie główne z co najmniej 2 niepustymi podkategoriami, brak pustych kategorii i poprawne pozycje menu.
+
+   ```bash
+   sh deploy/verify.sh
+   ```
+
+   Każda linijka kończy się `OK` albo `FAIL`. Przy błędzie skrypt kończy się kodem 1. Zamówienia z testów E2E zmniejszają stany, więc po kilku przebiegach udział niedostępnych może przekroczyć 20%. Ponowny import przywraca stany.
+
+2. Przeglądarka: brak błędów JavaScript na stronie głównej, kategorii, produktu i w koszyku z produktem oraz crawler, który odwiedza co najmniej 200 adresów (strony i zasoby) i szuka odpowiedzi 4xx/5xx oraz angielskich tekstów z instalatora. Kontrole działają osobno od scenariusza E2E, więc ich błąd nie psuje przebiegu W4. Komendy uruchamiamy z katalogu `tests/`, po instalacji z sekcji „Testy E2E”.
+
+   ```bash
+   npm run checks
+   ```
+
+   Adres sklepu przekazujesz zmienną `BASE_URL`, tak jak w testach E2E. `CRAWL_MAX` zmienia limit odwiedzanych adresów (domyślnie 400). Raport HTML zapisuje się w `tests/playwright-report/checks/`.
+
+3. Sekrety w całej historii repozytorium.
+
+   ```bash
+   docker run --rm -v "$PWD":/repo zricethezav/gitleaks:v8.30.1 git /repo --redact -v
+   ```
+
+   Oczekiwany wynik to `no leaks found`.
+
+Sklep ma 141 produktów zamiast 1000, bo sklep źródłowy oferuje 143, a 2 torby (ID 334 i 335) świadomie pomijamy (`docs/source-analysis.md`, ADR 0009). Wymaganie W3 dopuszcza mniej produktów, gdy źródło ma ich mniej.
+
 ## Zespół
 
 | Imię i nazwisko | GitHub |
