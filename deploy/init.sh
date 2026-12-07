@@ -180,9 +180,10 @@ if ! "$PYTHON_BIN" "$REPO_ROOT/scraper/fetch_images.py"; then
   echo "Warning: some product images could not be fetched; continuing import (missing images will be reported by import_products.py)." >&2
 fi
 
-echo "[6/7] Importing categories, products and images via Webservice API..."
+echo "[6/7] Importing categories, products, images and variants via Webservice API..."
 "$PYTHON_BIN" "$REPO_ROOT/scraper/import_categories.py"
 "$PYTHON_BIN" "$REPO_ROOT/scraper/import_products.py"
+"$PYTHON_BIN" "$REPO_ROOT/scraper/import_variants.py"
 sh "$SCRIPT_DIR/configure-menu.sh"
 
 echo "[7/7] Rebuilding search index and clearing cache..."
