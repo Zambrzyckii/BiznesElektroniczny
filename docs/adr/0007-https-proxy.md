@@ -62,6 +62,7 @@ Przyjmujemy następujące zasady.
 - Certyfikat tworzy `openssl` w poleceniu usługi `proxy` przy pierwszym starcie. Ma `CN=localhost`, `subjectAltName=DNS:localhost` i ważność 365 dni. Klucz i certyfikat leżą w wolumenie `proxy-certs`, a nie w repozytorium.
 - Apache w sklepie czyta `deploy/shop-https.conf` zamontowany tylko do odczytu. Reguła `SetEnvIf X-Forwarded-Proto "^https$" HTTPS=on` ustawia `HTTPS=on` dla żądań z proxy.
 - Sklep dostaje `PS_DOMAIN: localhost` i `PS_ENABLE_SSL: 1`. Ta zmienna włącza przy instalacji `PS_SSL_ENABLED` i `PS_SSL_ENABLED_EVERYWHERE`, co jest potrzebne, żeby uniknąć pętli przekierowań.
+- nginx obsługuje HTTP/2 (`http2 on`), kompresuje gzipem CSS, JS, JSON i SVG oraz nadaje plikom statycznym cache przeglądarki na 7 dni (#19). Strony HTML i panel nie dostają `expires`.
 - Usługa `proxy` startuje, gdy `shop` jest zdrowy (`depends_on` z `condition: service_healthy` i `restart: true`).
 
 ## Konsekwencje
