@@ -3,5 +3,9 @@
   "private": true,
   "devDependencies": {
     "@playwright/test": "1.65.1"
+  },
+  "scripts": {
+    "test": "playwright test",
+    "checks": "playwright test -c checks.config.ts"
   }
 }
