@@ -167,6 +167,28 @@ Po odtworzeniu sprawdź wynik. Uruchom eksport jeszcze raz, a potem `git status 
 - Powłoka POSIX `sh`, czyli Linux, macOS albo WSL.
 - Skrypty same przechodzą do katalogu `deploy/`. Przy nazwie stosu innej niż domyślna ustaw najpierw `COMPOSE_PROJECT_NAME`.
 
+## Kopia zapasowa i odtwarzanie
+
+Kopia obejmuje zrzut bazy, cały katalog sklepu z wolumenu `shop-data` (zdjęcia produktów, moduły, motywy, `app/config/parameters.php`) bez cache i logów oraz plik `deploy/.env`. Eksport ustawień z sekcji „Ustawienia sklepu” to co innego: w repozytorium leżą tylko wybrane ustawienia, bez danych klientów i sekretów, a kopia zapasowa zawiera wszystko i zostaje na Twoim komputerze.
+
+Kopia zawiera hasła i dane klientów, dlatego trafia do katalogu `backups/`, który jest w `.gitignore`. Nie przenoś jej do repozytorium, chmury ani narzędzi AI.
+
+1. Na działającym sklepie utwórz kopię.
+
+   ```bash
+   sh deploy/backup.sh
+   ```
+
+   Skrypt zapisuje katalog `backups/<data-godzina>/` z plikami `db.sql.gz`, `shop.tar.gz`, `.env`, `manifest.txt` i `checksums.sha256`, a na końcu wypisuje komendę odtworzenia.
+
+2. Odtwórz sklep z kopii, także na czystym klonie.
+
+   ```bash
+   sh deploy/restore-backup.sh backups/<data-godzina>
+   ```
+
+   Odtwarzanie usuwa obecne dane sklepu (`down -v`), więc pyta o potwierdzenie. Opcja `-y` pomija pytanie. Plik `deploy/.env` musi być taki sam jak w kopii, bo odtworzony `parameters.php` zawiera hasło do bazy z kopii. Gdy `deploy/.env` nie istnieje, skrypt kopiuje go z kopii, a gdy się różni, przerywa. Pliki sklepu trafiają do pustego wolumenu przed startem sklepu, więc obraz pomija instalator, a cały proces trwa kilka minut. Na końcu skrypt sprawdza stronę główną i liczbę produktów oraz wypisuje czas.
+
 ## Struktura repozytorium
 
 | Katalog | Zawartość |
