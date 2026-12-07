@@ -261,7 +261,8 @@ test('W4 shopping scenario', async ({ page }, testInfo) => {
 
   await test.step('Check the order status in order history', async () => {
     await page.goto('/index.php?controller=history');
-    await expect(page.locator('.alert-danger:visible')).toHaveCount(0);
+    await expect(page).toHaveURL(/historia-zamowien|controller=history/);
+    expect(await page.locator('.alert-danger:visible').allInnerTexts()).toEqual([]);
     await expect(orderRow).toHaveCount(1);
 
     const statusBadge = orderRow.locator('span.label-pill');
