@@ -1,5 +1,27 @@
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
+
+let pageErrors: string[] = [];
+
+test.beforeEach(({ page }) => {
+  pageErrors = [];
+  page.on('pageerror', (error) => {
+    pageErrors.push(`pageerror (${page.url()}): ${error.message}`);
+  });
+});
+
+test.afterEach(() => {
+  expect(pageErrors, pageErrors.join('\n')).toEqual([]);
+});
+
+async function dismissCookieNotice(page: Page): Promise<void> {
+  const acceptButton = page.locator('#cookie-notice-accept');
+  if (await acceptButton.isVisible()) {
+    await acceptButton.click();
+    await expect(page.locator('#cookie-notice')).toBeHidden();
+  }
+}
 
 async function productUrls(page: Page): Promise<string[]> {
   const links = page.locator('#js-product-list .product-miniature .product-title a');
@@ -13,8 +35,13 @@ async function productUrls(page: Page): Promise<string[]> {
 
 async function readProduct(page: Page): Promise<{ name: string; stock: number }> {
   const name = ((await page.getByRole('heading', { level: 1 }).textContent()) ?? '').trim();
+  const addButton = page.getByRole('button', { name: 'Dodaj do koszyka' });
   const stockElement = page.locator('.product-quantities [data-stock]');
-  if ((await stockElement.count()) === 0) {
+  if (
+    (await stockElement.count()) === 0 ||
+    (await addButton.count()) === 0 ||
+    !(await addButton.isEnabled())
+  ) {
     return { name, stock: 0 };
   }
   return { name, stock: Number(await stockElement.getAttribute('data-stock')) };
@@ -52,7 +79,6 @@ async function readCart(page: Page): Promise<Record<string, number>> {
 }
 
 test('W4 shopping scenario', async ({ page }, testInfo) => {
-  test.setTimeout(300_000);
   const cart: Record<string, number> = {};
   let orderReference = '';
 
@@ -60,6 +86,7 @@ test('W4 shopping scenario', async ({ page }, testInfo) => {
     await page.goto('/');
     await expect(page).toHaveURL(/^https:\/\//);
     await expect(page.locator('#_desktop_logo img.logo')).toBeVisible();
+    await dismissCookieNotice(page);
   });
 
   await test.step('Add products from two categories to the cart', async () => {
@@ -68,20 +95,32 @@ test('W4 shopping scenario', async ({ page }, testInfo) => {
       await page.locator('#main').getByRole('link', { name: category, exact: true }).click();
       await expect(page.getByRole('heading', { level: 1, name: category })).toBeVisible();
 
-      const urls = await productUrls(page);
       let added = 0;
-      for (const url of urls) {
-        if (added === 5) {
-          break;
+      let nextCategoryPage: string | null = page.url();
+
+      while (added < 5 && nextCategoryPage !== null) {
+        if (page.url() !== nextCategoryPage) {
+          await page.goto(nextCategoryPage);
         }
-        await page.goto(url);
-        const { name, stock } = await readProduct(page);
-        const quantity = (added % 2) + 1;
-        if (cart[name] !== undefined || stock < quantity) {
-          continue;
+
+        const urls = await productUrls(page);
+        const nextLink = page.locator('nav.pagination a.next:not(.disabled)');
+        nextCategoryPage =
+          (await nextLink.count()) > 0 ? await nextLink.first().getAttribute('href') : null;
+
+        for (const url of urls) {
+          if (added === 5) {
+            break;
+          }
+          await page.goto(url);
+          const { name, stock } = await readProduct(page);
+          const quantity = (added % 2) + 1;
+          if (cart[name] !== undefined || stock < quantity) {
+            continue;
+          }
+          await addToCart(page, name, quantity, cart);
+          added++;
         }
-        await addToCart(page, name, quantity, cart);
-        added++;
       }
       expect(added).toBe(5);
     }
@@ -90,14 +129,16 @@ test('W4 shopping scenario', async ({ page }, testInfo) => {
 
   await test.step('Search for a product and add a random result to the cart', async () => {
     await page.goto('/');
-    await page.getByRole('textbox', { name: 'Szukaj' }).fill('baton');
-    await page.getByRole('textbox', { name: 'Szukaj' }).press('Enter');
+    const searchInput = page.getByRole('textbox', { name: 'Szukaj' }).first();
+    await searchInput.fill('baton');
+    await searchInput.press('Enter');
+    await expect(page).toHaveURL(/\/szukaj|controller=search/);
 
     const results = page.locator('#js-product-list .product-miniature');
     await expect(results.first()).toBeVisible();
-    expect(await results.count()).toBeGreaterThan(0);
 
     const urls = await productUrls(page);
+    expect(urls.length).toBeGreaterThan(0);
     const start = Math.floor(Math.random() * urls.length);
     let added = false;
     for (let i = 0; i < urls.length && !added; i++) {
@@ -138,7 +179,7 @@ test('W4 shopping scenario', async ({ page }, testInfo) => {
   await test.step('Register a new customer account', async () => {
     const firstName = 'Jan';
     const lastName = 'Testowy';
-    const email = `e2e-${Date.now()}-${Math.floor(Math.random() * 10000)}@example.com`;
+    const email = `e2e-${Date.now()}-${randomUUID().slice(0, 8)}@example.com`;
     const password = 'TestPassword2026!';
 
     await page.goto('/index.php?controller=registration');
@@ -155,11 +196,16 @@ test('W4 shopping scenario', async ({ page }, testInfo) => {
       await checkbox.check();
     }
 
+    const logoutLink = page.locator('#_desktop_user_info a.logout');
+    const registrationErrors = page.locator(
+      '#notifications .alert-danger:visible, #customer-form .alert-danger:visible',
+    );
     await form.locator('button[data-link-action="save-customer"]').click();
 
-    await expect(form).toHaveCount(0, { timeout: 15_000 });
-    await expect(page.locator('.alert-danger')).toHaveCount(0);
-    await expect(page.locator('#_desktop_user_info a.logout')).toBeVisible();
+    await expect(logoutLink.or(registrationErrors).first()).toBeVisible({ timeout: 15_000 });
+    await expect(registrationErrors).toHaveText([]);
+    await expect(form).toHaveCount(0);
+    await expect(logoutLink).toBeVisible();
     await expect(page.locator('#_desktop_user_info a.account')).toContainText(
       `${firstName} ${lastName}`,
     );
@@ -189,7 +235,7 @@ test('W4 shopping scenario', async ({ page }, testInfo) => {
     );
     await addressStep.locator('button[name="confirm-addresses"]').click();
     await expect(deliveryConfirmButton.or(addressErrors).first()).toBeVisible({ timeout: 15_000 });
-    expect(await addressErrors.allInnerTexts()).toEqual([]);
+    await expect(addressErrors).toHaveText([]);
     await expect(deliveryConfirmButton).toBeVisible();
   });
 
@@ -215,7 +261,7 @@ test('W4 shopping scenario', async ({ page }, testInfo) => {
     );
     await deliveryStep.locator('button[name="confirmDeliveryOption"]').click();
     await expect(paymentOptions.or(deliveryErrors).first()).toBeVisible({ timeout: 15_000 });
-    expect(await deliveryErrors.allInnerTexts()).toEqual([]);
+    await expect(deliveryErrors).toHaveText([]);
     await expect(paymentOptions).toBeVisible();
   });
 
@@ -262,7 +308,7 @@ test('W4 shopping scenario', async ({ page }, testInfo) => {
   await test.step('Check the order status in order history', async () => {
     await page.goto('/index.php?controller=history');
     await expect(page).toHaveURL(/historia-zamowien|controller=history/);
-    expect(await page.locator('.alert-danger:visible').allInnerTexts()).toEqual([]);
+    await expect(page.locator('.alert-danger:visible')).toHaveText([]);
     await expect(orderRow).toHaveCount(1);
 
     const statusBadge = orderRow.locator('span.label-pill');

@@ -1,0 +1,36 @@
+# Linter testów E2E dla każdego pull requesta i każdego push do main.
+
+name: Tests CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Linter testów E2E
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tests
+
+    steps:
+      - name: Pobierz kod
+        uses: actions/checkout@v4
+
+      - name: Zainstaluj Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tests/package-lock.json
+
+      - name: Zainstaluj zależności
+        run: npm ci
+
+      - name: Linter (ESLint)
+        run: npm run lint

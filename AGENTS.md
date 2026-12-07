@@ -10,13 +10,17 @@ Run from `scraper/`.
 - Lint: `python -m ruff check .`
 - Tests: `python -m pytest`
 
+Run from `tests/`.
+
+- Lint: `npm run lint`
+
 Shop commands are in `README.md`, section "Uruchomienie". Do not invent commands that are not listed there.
 
 ## Tests
 
-- CI (`.github/workflows/scraper-ci.yml`) runs ruff and pytest on every PR and on every push to `main`.
+- CI runs ruff and pytest for `scraper/` (`.github/workflows/scraper-ci.yml`) and ESLint for `tests/` (`.github/workflows/tests-ci.yml`) on every PR and on every push to `main`.
 - A PR is merged only with a green pipeline.
-- Run ruff and pytest locally before saying a scraper change is done.
+- Run ruff and pytest locally before saying a scraper change is done, and `npm run lint` in `tests/` before saying a test change is done.
 
 ## Repository structure
 
