@@ -16,6 +16,8 @@ Projekt ma charakter edukacyjny i nie jest powiązany z właścicielem sklepu do
 
 Potrzebny jest Docker z Docker Compose v2 w wersji 2.17 lub nowszej, Python 3 oraz powłoki POSIX `sh` i `bash` (Linux, macOS, WSL lub Git Bash na Windowsie). Porty 80 i 443 na komputerze muszą być wolne, bo proxy publikuje je na hoście, a sklep nie ma własnego portu. Wszystkie komendy uruchamiamy z katalogu głównego repozytorium.
 
+Na Windowsie komendy uruchamiaj w WSL (np. Ubuntu) z włączoną integracją WSL w Docker Desktop, a repozytorium klonuj w katalogu domowym WSL (np. `~/BiznesElektroniczny`), nie na dysku Windows (`/mnt/c/...`). Na `/mnt/c` pliki dostają końce linii Windowsa, terminal potrafi zgubić bieżący katalog, a po zmianie montowanego pliku (np. `deploy/proxy.conf`) Docker Desktop przy `up` zgłasza błąd montowania `file exists`; pomaga wtedy `docker compose -f deploy/compose.yaml down` i ponowne `up`.
+
 1. Skopiuj plik ze zmiennymi i wpisz w nim własne hasła oraz klucz `PS_WS_KEY` (32 znaki alfanumeryczne). Hasło administratora musi mieć od 8 do 72 znaków.
 
    ```bash
@@ -295,10 +297,19 @@ Kontrole sprawdzają metryki W3, które prowadzący mierzy przed odbiorem. Uruch
 3. Sekrety w całej historii repozytorium.
 
    ```bash
-   docker run --rm -v "$PWD":/repo zricethezav/gitleaks:v8.30.1 git /repo --redact -v
+   docker run --rm -v "$PWD":/repo:ro,z zricethezav/gitleaks:v8.30.1 git /repo --redact -v
    ```
 
-   Oczekiwany wynik to `no leaks found`.
+   Oczekiwany wynik to `no leaks found`. Flaga `:ro,z` jest wymagana na systemach z SELinux (np. Fedora) i ignorowana na pozostałych.
+
+4. Rozmiar repozytorium (najwyżej 200 MB) i brak plików większych niż 10 MB w całej historii.
+
+   ```bash
+   du -sh .git
+   git rev-list --objects --all | git cat-file --batch-check='%(objecttype) %(objectsize) %(rest)' | awk '$1=="blob" && $2>10485760' | wc -l
+   ```
+
+   Oczekiwany wynik: rozmiar poniżej `200M` i `0`. Wyniki weryfikacji z czystego klona u każdej osoby są w `docs/verification.md`.
 
 Sklep ma 141 produktów zamiast 1000, bo sklep źródłowy oferował 143 w dniu scrapowania, którego wyniki leżą w `scraper-results/` (28.11.2026), a 2 torby (ID 334 i 335) świadomie pomijamy (`docs/source-analysis.md`, ADR 0009). Mapa strony źródła z 7.12.2026 wymienia już 146 produktów. Różnica to zmiany w asortymencie źródła po scrapowaniu, a dane w repozytorium zostają z tamtego dnia. Wymaganie W3 dopuszcza mniej produktów, gdy źródło ma ich mniej.
 
