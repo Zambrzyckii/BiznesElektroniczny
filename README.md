@@ -300,6 +300,10 @@ Kontrole sprawdzają metryki W3, które prowadzący mierzy przed odbiorem. Uruch
 
 Sklep ma 141 produktów zamiast 1000, bo sklep źródłowy oferował 143 w dniu scrapowania, którego wyniki leżą w `scraper-results/` (28.11.2026), a 2 torby (ID 334 i 335) świadomie pomijamy (`docs/source-analysis.md`, ADR 0009). Mapa strony źródła z 7.12.2026 wymienia już 146 produktów. Różnica to zmiany w asortymencie źródła po scrapowaniu, a dane w repozytorium zostają z tamtego dnia. Wymaganie W3 dopuszcza mniej produktów, gdy źródło ma ich mniej.
 
+## Odbiór
+
+Przygotowanie stanowiska, kolejność prezentacji, sprawdzenia prowadzącego i zasady modyfikacji na żywo opisuje [docs/acceptance.md](docs/acceptance.md).
+
 ## Zespół
 
 | Imię i nazwisko | GitHub |
