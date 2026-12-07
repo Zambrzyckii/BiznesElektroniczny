@@ -293,10 +293,10 @@ Kontrole sprawdzają metryki W3, które prowadzący mierzy przed odbiorem. Uruch
 3. Sekrety w całej historii repozytorium.
 
    ```bash
-   docker run --rm -v "$PWD":/repo zricethezav/gitleaks:v8.30.1 git /repo --redact -v
+   docker run --rm -v "$PWD":/repo:ro,z zricethezav/gitleaks:v8.30.1 git /repo --redact -v
    ```
 
-   Oczekiwany wynik to `no leaks found`.
+   Oczekiwany wynik to `no leaks found`. Flaga `:ro,z` jest wymagana na systemach z SELinux (np. Fedora) i ignorowana na pozostałych.
 
 4. Rozmiar repozytorium (najwyżej 200 MB) i brak plików większych niż 10 MB w całej historii.
 
