@@ -1,6 +1,6 @@
 # AGENTS.md
 
-University team project (4 people). A PrestaShop 8.2 shop in Docker, a Python scraper in `scraper/` and Playwright E2E tests in `tests/`. This file is for any AI coding tool. It lists only what you cannot read from the code.
+University team project (3 people). A PrestaShop 8.2 shop in Docker, a Python scraper in `scraper/` and Playwright E2E tests in `tests/`. This file is for any AI coding tool. It lists only what you cannot read from the code.
 
 ## Commands
 

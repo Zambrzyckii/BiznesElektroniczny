@@ -80,6 +80,7 @@ async function readCart(page: Page): Promise<Record<string, number>> {
 
 test('W4 shopping scenario', async ({ page }, testInfo) => {
   const cart: Record<string, number> = {};
+  const visited: Record<string, { url: string; stock: number }> = {};
   let orderReference = '';
 
   await test.step('Open the home page', async () => {
@@ -119,6 +120,7 @@ test('W4 shopping scenario', async ({ page }, testInfo) => {
             continue;
           }
           await addToCart(page, name, quantity, cart);
+          visited[name] = { url, stock };
           added++;
         }
       }
@@ -128,9 +130,13 @@ test('W4 shopping scenario', async ({ page }, testInfo) => {
   });
 
   await test.step('Search for a product and add a random result to the cart', async () => {
+    const searchedName =
+      Object.keys(cart).find((name) => visited[name].stock > cart[name]) ?? '';
+    expect(searchedName, 'No product from step 1 has stock left to search for').not.toBe('');
+
     await page.goto('/');
     const searchInput = page.getByRole('textbox', { name: 'Szukaj' }).first();
-    await searchInput.fill('baton');
+    await searchInput.fill(searchedName);
     await searchInput.press('Enter');
     await expect(page).toHaveURL(/\/szukaj|controller=search/);
 
@@ -138,7 +144,7 @@ test('W4 shopping scenario', async ({ page }, testInfo) => {
     await expect(results.first()).toBeVisible();
 
     const urls = await productUrls(page);
-    expect(urls.length).toBeGreaterThan(0);
+    expect(urls).toContain(visited[searchedName].url);
     const start = Math.floor(Math.random() * urls.length);
     let added = false;
     for (let i = 0; i < urls.length && !added; i++) {
