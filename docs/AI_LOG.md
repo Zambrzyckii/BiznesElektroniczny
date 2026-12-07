@@ -46,4 +46,6 @@ Dziennik prowadzimy w formacie z regulaminu przedmiotu. Wpis dodaje osoba, któr
 
 ## Refleksja zespołu
 
-Refleksję dopiszemy pod koniec etapu 1 w issue [#10](https://github.com/Zambrzyckii/BiznesElektroniczny/issues/10). Opisze, gdzie AI realnie przyspieszyło pracę, gdzie wprowadziło nas w błąd i czego musieliśmy nauczyć się sami.
+Refleksja jest wspólna, spisana po konsultacji i wymianie opinii w zespole.
+
+Narzędzia AI wykonały dużą część pracy szybciej i często lepiej, niż zrobilibyśmy to sami: scraper z testami, importery, scenariusz E2E oraz skrypty konfiguracji i kontroli przed odbiorem. Przy projekcie tej wielkości i tak trzeba wszystko kontrolować. AI nie zawsze miało rację: zdarzało mu się zepsuć tekst przy edycji, a część jego założeń wychodziła dopiero w teście na sklepie albo w recenzji drugiej osoby (np. crawler liczył powtórzenia strony logowania jako osobne strony). Dlatego każdą zmianę uruchamialiśmy u siebie, wyniki wpisywaliśmy do opisu PR-a, a scalaliśmy dopiero po recenzji człowieka. Automatyczna recenzja AI pomagała, ale jej nie zastępowała. Minusem są bardzo długie odpowiedzi, które męczą przy czytaniu i trzeba je filtrować. Najważniejszy wniosek: AI daje bardzo dużo, ale nie zdejmuje z nas odpowiedzialności za sprawdzenie, a dobrze wiedzieć, ile da się z nim zrobić.
