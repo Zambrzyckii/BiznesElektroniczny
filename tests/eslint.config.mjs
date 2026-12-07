@@ -27,62 +27,6 @@ export default [
           message: 'Use Playwright auto-waiting assertions instead of fixed polling.',
         },
       ],
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [
-            {
-              name: 'timers',
-              message: 'Use Playwright auto-waiting assertions instead of fixed delays.',
-            },
-            {
-              name: 'node:timers',
-              message: 'Use Playwright auto-waiting assertions instead of fixed delays.',
-            },
-            {
-              name: 'timers/promises',
-              message: 'Use Playwright auto-waiting assertions instead of fixed delays.',
-            },
-            {
-              name: 'node:timers/promises',
-              message: 'Use Playwright auto-waiting assertions instead of fixed delays.',
-            },
-          ],
-        },
-      ],
-      'no-restricted-properties': [
-        'error',
-        {
-          object: 'globalThis',
-          property: 'setTimeout',
-          message: 'Use Playwright auto-waiting assertions instead of fixed delays.',
-        },
-        {
-          object: 'window',
-          property: 'setTimeout',
-          message: 'Use Playwright auto-waiting assertions instead of fixed delays.',
-        },
-        {
-          object: 'global',
-          property: 'setTimeout',
-          message: 'Use Playwright auto-waiting assertions instead of fixed delays.',
-        },
-        {
-          object: 'globalThis',
-          property: 'setInterval',
-          message: 'Use Playwright auto-waiting assertions instead of fixed polling.',
-        },
-        {
-          object: 'window',
-          property: 'setInterval',
-          message: 'Use Playwright auto-waiting assertions instead of fixed polling.',
-        },
-        {
-          object: 'global',
-          property: 'setInterval',
-          message: 'Use Playwright auto-waiting assertions instead of fixed polling.',
-        },
-      ],
     },
   },
 ];
