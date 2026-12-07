@@ -58,6 +58,14 @@ BLANK_PRODUCT_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
       <images>
         <image><id/></image>
       </images>
+      <combinations><combination><id/></combination></combinations>
+      <product_option_values><product_option_value><id/></product_option_value></product_option_values>
+      <product_features><product_feature><id/><id_feature_value/></product_feature></product_features>
+      <tags><tag><id/></tag></tags>
+      <stock_availables><stock_available><id/><id_product_attribute/></stock_available></stock_availables>
+      <attachments><attachment><id/></attachment></attachments>
+      <accessories><product><id/></product></accessories>
+      <product_bundle><product><id/><id_product_attribute/><quantity/></product></product_bundle>
     </associations>
   </product>
 </prestashop>
@@ -542,6 +550,50 @@ def test_build_and_update_product_xml_preserves_images_and_meta() -> None:
     assert put_el.findtext("./meta_title/language") == "Custom SEO Title"
     assert [el.text for el in put_el.findall("./associations/images/image/id")] == ["777"]
     assert [el.text for el in put_el.findall("./associations/categories/category/id")] == ["2", "20", "21"]
+
+
+def test_build_product_xml_sends_only_category_associations() -> None:
+    post_bytes = build_product_xml(
+        BLANK_PRODUCT_XML,
+        SAMPLE_PRODUCTS[0],
+        tax_group_id="4",
+        default_cat_id="11",
+        category_ids=["2", "10", "11", "12"],
+    )
+    post_el = ET.fromstring(post_bytes).find("./product")
+    assert post_el is not None
+    associations = post_el.find("associations")
+    assert associations is not None
+    assert [child.tag for child in associations] == ["categories"]
+    assert [el.text for el in associations.findall("./categories/category/id")] == ["2", "10", "11", "12"]
+
+
+def test_update_product_xml_keeps_existing_combinations() -> None:
+    existing_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <prestashop>
+      <product>
+        <id>100</id>
+        <reference>DK-405</reference>
+        <name><language id="1">Old Name</language></name>
+        <link_rewrite><language id="1">old-name</language></link_rewrite>
+        <description><language id="1">Old</language></description>
+        <associations>
+          <categories><category><id>2</id></category></categories>
+          <combinations><combination><id>55</id></combination></combinations>
+        </associations>
+      </product>
+    </prestashop>
+    """
+    put_bytes = update_product_xml(
+        existing_xml,
+        SAMPLE_PRODUCTS[1],
+        tax_group_id="3",
+        default_cat_id="21",
+        category_ids=["2", "20", "21"],
+    )
+    put_el = ET.fromstring(put_bytes).find("./product")
+    assert put_el is not None
+    assert [el.text for el in put_el.findall("./associations/combinations/combination/id")] == ["55"]
 
 
 def test_end_to_end_create_idempotent_rerun_and_stock_updates(
