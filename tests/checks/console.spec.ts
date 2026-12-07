@@ -42,23 +42,37 @@ test('home, category, product and cart pages have no JavaScript errors', async (
   await test.step('product page', async () => {
     // Search through the search box like a customer (a direct index.php?controller=search URL
     // is redirected to /szukaj without the phrase).
-    await page.getByRole('textbox', { name: 'Szukaj' }).first().fill('baton');
-    await page.getByRole('textbox', { name: 'Szukaj' }).first().press('Enter');
-    await page.locator('.product-miniature a').first().click();
-    await expect(page.locator('[data-button-action="add-to-cart"]')).toBeVisible();
-    await page.waitForLoadState('load');
+    const search = page.getByRole('textbox', { name: 'Szukaj' }).first();
+    await search.fill('baton');
+    await search.press('Enter');
+    await page.waitForURL(/\/szukaj|controller=search/);
+    // Only the result list: the home page also shows product miniatures (featured products).
+    const results = page.locator('#js-product-list .product-miniature');
+    await expect(results.first()).toBeVisible();
+    const links: string[] = [];
+    for (const result of (await results.all()).slice(0, 10)) {
+      links.push((await result.locator('a').first().getAttribute('href')) ?? '');
+    }
+    // The first result may be sold out, so take the first one that can be added to the cart.
+    let inStock = false;
+    for (const link of links.filter((href) => href !== '')) {
+      await page.goto(link);
+      await page.waitForLoadState('load');
+      if (await page.locator('[data-button-action="add-to-cart"]').isEnabled()) {
+        inStock = true;
+        break;
+      }
+    }
+    expect(inStock, 'none of the first 10 results for "baton" can be added to the cart').toBe(true);
     categoryUrl = (await page.locator('.breadcrumb li a').last().getAttribute('href')) ?? '';
     expect(categoryUrl, 'breadcrumb has no category link').not.toBe('');
   });
 
   await test.step('cart page with a product', async () => {
-    const addToCart = page.locator('[data-button-action="add-to-cart"]');
-    if (await addToCart.isEnabled()) {
-      await addToCart.click();
-      await expect(page.locator('#blockcart-modal')).toBeVisible();
-    }
+    await page.locator('[data-button-action="add-to-cart"]').click();
+    await expect(page.locator('#blockcart-modal')).toBeVisible();
     await page.goto('/index.php?controller=cart&action=show');
-    await expect(page.locator('.cart-grid')).toBeVisible();
+    await expect(page.locator('.cart-grid .cart-item').first()).toBeVisible();
     await page.waitForLoadState('load');
   });
 
