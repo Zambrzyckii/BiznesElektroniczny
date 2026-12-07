@@ -55,6 +55,8 @@ Pierwsze uruchomienie pobiera obrazy, buduje obraz sklepu z `shop/Dockerfile` i 
 
 Adres `http://localhost` przekierowuje kodem 301 na HTTPS. Przeglądarka ostrzega o certyfikacie self-signed, dopóki go nie zaakceptujesz.
 
+Porty 80, 443 i 8025 są wystawione tylko na `127.0.0.1`, więc sklep i Mailpit otwierają się wyłącznie na komputerze, na którym działa stos. Docker na Linuksie dodaje własne reguły iptables i omija `ufw`, a Mailpit nie ma logowania, dlatego nie publikujemy tych portów w sieci lokalnej.
+
 Compose szuka pliku `.env` w katalogu pliku podanego w `-f`, dlatego plik leży w `deploy/`. Pozostałe komendy, np. `ps`, `logs` i `down`, też wymagają `-f deploy/compose.yaml` i pliku `deploy/.env`.
 
 Dane bazy i plików sklepu leżą w nazwanych wolumenach Dockera, a nie w katalogu repozytorium. Komenda `docker compose -f deploy/compose.yaml down` zatrzymuje sklep i zachowuje dane. Wartości z `deploy/.env` działają tylko przy pierwszej instalacji. Żeby je zmienić, zacząć od czystego sklepu albo powtórzyć przerwaną pierwszą instalację, uruchom `docker compose -f deploy/compose.yaml down -v`, a potem komendę z kroku 2. Opcja `-v` usuwa wszystkie dane sklepu i certyfikat, a proxy wygeneruje nowy przy następnym starcie.
@@ -256,7 +258,7 @@ Każde uruchomienie tworzy raport HTML w `tests/playwright-report/` i raport JUn
 
 Scenariusz z W4 to jeden test w `tests/scenario.spec.ts`. Kroki W4 pokrywają kolejne bloki `test.step()`, więc raport pokazuje przebieg w kolejności. Test obejmuje wszystkie 10 kroków scenariusza W4.
 
-Kroki 1 i 2 scenariusza wymagają sklepu z kategoriami i produktami zaimportowanymi według podrozdziału „Konfiguracja Webservice i import danych”, bo na samych produktach demonstracyjnych test nie znajdzie kategorii ani wyników wyszukiwania. Po otwarciu strony głównej test zamyka baner cookies (jeśli jest widoczny), żeby nie zasłaniał przycisków. Krok 1 otwiera kategorie „Batony” i „Mini batoniki” z mapy strony, więc nie zależy od górnego menu (menu sprawdza `deploy/verify.sh`). Z każdej kategorii dodaje do koszyka pięć różnych produktów (w razie wyczerpania stanów na bieżącej stronie przechodzi na kolejne strony paginacji), na przemian po 1 i 2 sztuki. Krok 2 wpisuje w pole wyszukiwarki frazę „baton”, czeka na stronę wyników i dodaje jedną sztukę losowego produktu z wyników. Fraza trafia do pola, a nie do adresu, bo wejście wprost na `/index.php?controller=search&s=...` przekierowuje na `/szukaj` bez parametru `s`. Po każdym dodaniu test sprawdza okno koszyka, a na końcu porównuje koszyk w sklepie z zawartością, którą sam policzył w trakcie. Pomija produkty, których stan nie wystarcza na daną ilość albo przycisk dodawania do koszyka jest nieaktywny. Samo dodanie produktów do koszyka w krokach 1-2 nie zmienia stanów magazynowych, natomiast złożenie zamówienia w krokach 5-8 zmniejsza stan kupionych produktów w bazie; po wielu przebiegach bez odświeżenia danych ponowne uruchomienie `python scraper/import_products.py` przywraca stany z importu.
+Kroki 1 i 2 scenariusza wymagają sklepu z kategoriami i produktami zaimportowanymi według podrozdziału „Konfiguracja Webservice i import danych”, bo na samych produktach demonstracyjnych test nie znajdzie kategorii ani wyników wyszukiwania. Po otwarciu strony głównej test zamyka baner cookies (jeśli jest widoczny), żeby nie zasłaniał przycisków. Krok 1 otwiera kategorie „Batony” i „Mini batoniki” z mapy strony, więc nie zależy od górnego menu (menu sprawdza `deploy/verify.sh`). Z każdej kategorii dodaje do koszyka pięć różnych produktów (w razie wyczerpania stanów na bieżącej stronie przechodzi na kolejne strony paginacji), na przemian po 1 i 2 sztuki. Krok 2 wpisuje w pole wyszukiwarki pełną nazwę produktu dodanego w kroku 1, którego stan pozwala jeszcze na kolejną sztukę, i sprawdza, że ten produkt jest na liście wyników. Potem dodaje jedną sztukę losowego produktu z wyników. Nazwa trafia do pola, a nie do adresu, bo wejście wprost na `/index.php?controller=search&s=...` przekierowuje na `/szukaj` bez parametru `s`. Po każdym dodaniu test sprawdza okno koszyka, a na końcu porównuje koszyk w sklepie z zawartością, którą sam policzył w trakcie. Pomija produkty, których stan nie wystarcza na daną ilość albo przycisk dodawania do koszyka jest nieaktywny. Samo dodanie produktów do koszyka w krokach 1-2 nie zmienia stanów magazynowych, natomiast złożenie zamówienia w krokach 5-8 zmniejsza stan kupionych produktów w bazie; po wielu przebiegach bez odświeżenia danych ponowne uruchomienie `python scraper/import_products.py` przywraca stany z importu.
 
 Kroki 3 i 4 usuwają z koszyka 3 wybrane produkty (sekwencyjnie, sprawdzając zniknięcie każdego wiersza i zachowanie ilości pozostałych produktów), a następnie rejestrują nowe konto klienta na `/index.php?controller=registration` pod unikalnym adresem `e2e-<timestamp>-<losowy>@example.com`, zaznaczając wymagane zgody formularza. Po rejestracji test sprawdza stan zalogowania w nagłówku sklepu oraz to, że koszyk nadal zawiera te same produkty i ilości.
 
@@ -296,7 +298,7 @@ Kontrole sprawdzają metryki W3, które prowadzący mierzy przed odbiorem. Uruch
 
    Oczekiwany wynik to `no leaks found`.
 
-Sklep ma 141 produktów zamiast 1000, bo sklep źródłowy oferuje 143, a 2 torby (ID 334 i 335) świadomie pomijamy (`docs/source-analysis.md`, ADR 0009). Wymaganie W3 dopuszcza mniej produktów, gdy źródło ma ich mniej.
+Sklep ma 141 produktów zamiast 1000, bo sklep źródłowy oferował 143 w dniu scrapowania, którego wyniki leżą w `scraper-results/` (28.11.2026), a 2 torby (ID 334 i 335) świadomie pomijamy (`docs/source-analysis.md`, ADR 0009). Mapa strony źródła z 7.12.2026 wymienia już 146 produktów. Różnica to zmiany w asortymencie źródła po scrapowaniu, a dane w repozytorium zostają z tamtego dnia. Wymaganie W3 dopuszcza mniej produktów, gdy źródło ma ich mniej.
 
 ## Zespół
 
@@ -304,7 +306,6 @@ Sklep ma 141 produktów zamiast 1000, bo sklep źródłowy oferuje 143, a 2 torb
 |---|---|
 | Bartosz Zambrzycki | [@Zambrzyckii](https://github.com/Zambrzyckii) |
 | Mateusz Zbiciak | [@maatiZzz](https://github.com/maatiZzz) |
-| Iga Pawłowska | [@czlowiek2650](https://github.com/czlowiek2650) |
 | Oliwia Pawlędzio | [@SuperAkara](https://github.com/SuperAkara) |
 
 ## Sposób pracy
