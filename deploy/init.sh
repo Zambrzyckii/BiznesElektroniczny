@@ -183,6 +183,7 @@ fi
 echo "[6/7] Importing categories, products and images via Webservice API..."
 "$PYTHON_BIN" "$REPO_ROOT/scraper/import_categories.py"
 "$PYTHON_BIN" "$REPO_ROOT/scraper/import_products.py"
+sh "$SCRIPT_DIR/configure-menu.sh"
 
 echo "[7/7] Rebuilding search index and clearing cache..."
 compose exec -T shop runuser -g www-data -u www-data -- php <<'PHP'

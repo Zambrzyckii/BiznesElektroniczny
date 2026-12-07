@@ -11,7 +11,7 @@ gsitemap	enabled
 pagesnotfound	enabled
 productcomments	enabled
 psgdpr	enabled
-ps_banner	enabled
+ps_banner	disabled
 ps_bestsellers	enabled
 ps_brandlist	enabled
 ps_cashondelivery	enabled
@@ -23,7 +23,7 @@ ps_crossselling	enabled
 ps_currencyselector	enabled
 ps_customeraccountlinks	enabled
 ps_customersignin	enabled
-ps_customtext	enabled
+ps_customtext	disabled
 ps_dataprivacy	enabled
 ps_distributionapiclient	enabled
 ps_emailalerts	enabled
@@ -32,7 +32,7 @@ ps_facetedsearch	enabled
 ps_faviconnotificationbo	enabled
 ps_featuredproducts	enabled
 ps_googleanalytics	enabled
-ps_imageslider	enabled
+ps_imageslider	disabled
 ps_languageselector	enabled
 ps_linklist	enabled
 ps_mainmenu	enabled

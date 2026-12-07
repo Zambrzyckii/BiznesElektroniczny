@@ -42,6 +42,7 @@ Potrzebny jest Docker z Docker Compose v2 w wersji 2.17 lub nowszej, Python 3 or
    - przygotowuje środowisko Python (używa aktywnego Pythona z zależnościami z `scraper/requirements.txt` albo automatycznie tworzy lokalne `.venv`),
    - pobiera zdjęcia produktów (`scraper/fetch_images.py`): najpierw z archiwum `images.zip` w GitHub Releases (domyślny adres można nadpisać przez `IMAGES_ARCHIVE_URL` w środowisku lub `deploy/.env`), a gdy archiwum jest niedostępne lub niekompletne - pobiera brakujące zdjęcia z adresów źródłowych zapisanych w `scraper-results/images.json`; jeśli części zdjęć nie uda się pobrać, `init.sh` wypisuje ostrzeżenie i kontynuuje import (braki są zliczane w `images_missing`),
    - importuje kategorie, produkty i zdjęcia przez Webservice API (`scraper/import_categories.py`, `scraper/import_products.py`),
+   - ustawia górne menu na kategorie główne z importu (`deploy/configure-menu.sh`),
    - przebudowuje indeks wyszukiwania i czyści cache PrestaShop.
 
    Przy nazwie projektu Compose innej niż domyślna ustaw najpierw `COMPOSE_PROJECT_NAME`.
@@ -96,7 +97,17 @@ Jeśli masz już wcześniejszy plik `deploy/.env` (np. z `PS_SHOP_URL=http://loc
    python scraper/import_products.py
    ```
 
-Wszystkie cztery polecenia są idempotentne i można je uruchamiać wielokrotnie (ponowne uruchomienie nie dubluje kategorii, produktów ani zdjęć). Produkty są dopasowywane po polu `reference` (`DK-<id>`), stany magazynowe są losowane deterministycznie w zakresie `0..10`, a na końcu skrypt wypisuje raport (`created`, `updated`, `rejected`, `images_uploaded`, `images_skipped`, `images_missing`) wraz z czasem wykonania. Liczniki `created` i `updated` obejmują zapisane produkty, `rejected` zlicza błędy walidacji oraz niepowodzenia zapisu stanu lub wysyłki zdjęć, a brakujące pliki zdjęć na dysku są logowane jako ostrzeżenia i zliczane osobno w `images_missing`.
+5. Ustaw górne menu na kategorie główne z importu (identyfikatory kategorii nadaje dopiero import):
+
+   ```bash
+   sh deploy/configure-menu.sh
+   ```
+
+Wszystkie te polecenia są idempotentne i można je uruchamiać wielokrotnie (ponowne uruchomienie nie dubluje kategorii, produktów ani zdjęć). Produkty są dopasowywane po polu `reference` (`DK-<id>`), stany magazynowe są losowane deterministycznie w zakresie `0..10`, a na końcu skrypt wypisuje raport (`created`, `updated`, `rejected`, `images_uploaded`, `images_skipped`, `images_missing`) wraz z czasem wykonania. Liczniki `created` i `updated` obejmują zapisane produkty, `rejected` zlicza błędy walidacji oraz niepowodzenia zapisu stanu lub wysyłki zdjęć, a brakujące pliki zdjęć na dysku są logowane jako ostrzeżenia i zliczane osobno w `images_missing`.
+
+Menu górne prowadzi do 7 kategorii głównych, a ich podkategorie rozwijają się pod nimi. Identyfikatory kategorii nadaje dopiero import, dlatego menu nie należy do eksportu ustawień. Ustawia je skrypt `deploy/configure-menu.sh`, który `deploy/init.sh` uruchamia po imporcie. Skrypt szuka kategorii po nazwach z `scraper-results/categories.json`. Po ręcznym imporcie to krok 5 z listy powyżej.
+
+Informację o plikach cookies wyświetla motyw `dobrakaloria` przy pierwszej wizycie: szablon `shop/themes/dobrakaloria/templates/_partials/cookie-notice.tpl` i skrypt `shop/themes/dobrakaloria/assets/js/custom.js`. Wybór („Akceptuję wszystkie” albo „Tylko niezbędne”) zapisuje się na 180 dni w cookie `cookie_consent`, a przycisk „Ustawienia cookies” na dole strony pozwala go zmienić. W etapie 2 skrypt GA4 ma się ładować tylko wtedy, gdy `window.cookieConsent()` zwraca `all`.
 
 ## Ustawienia sklepu
 
@@ -203,7 +214,7 @@ Każde uruchomienie tworzy raport HTML w `tests/playwright-report/` i raport JUn
 
 Scenariusz z W4 to jeden test w `tests/scenario.spec.ts`. Kroki W4 pokrywają kolejne bloki `test.step()`, więc raport pokazuje przebieg w kolejności. Test obejmuje wszystkie 10 kroków scenariusza W4.
 
-Kroki 1 i 2 scenariusza wymagają sklepu z kategoriami i produktami zaimportowanymi według podrozdziału „Konfiguracja Webservice i import danych”, bo na samych produktach demonstracyjnych test nie znajdzie kategorii ani wyników wyszukiwania. Krok 1 otwiera z mapy strony kategorie „Batony” i „Mini batoniki”, bo górne menu nadal pokazuje kategorie demonstracyjne (`deploy/settings/config.tsv`). Z każdej kategorii dodaje do koszyka pięć różnych produktów z pierwszej strony listy, na przemian po 1 i 2 sztuki. Krok 2 wpisuje w pole wyszukiwarki frazę „baton” i dodaje jedną sztukę losowego produktu z wyników. Fraza trafia do pola, a nie do adresu, bo wejście wprost na `/index.php?controller=search&s=...` przekierowuje na `/szukaj` bez parametru `s`. Po każdym dodaniu test sprawdza okno koszyka, a na końcu porównuje koszyk w sklepie z zawartością, którą sam policzył w trakcie. Pomija produkty, których stan nie wystarcza na daną ilość. Samo dodanie produktów do koszyka w krokach 1-2 nie zmienia stanów magazynowych, natomiast złożenie zamówienia w krokach 5-8 zmniejsza stan kupionych produktów w bazie; po kilku przebiegach bez odświeżenia danych objawia się to błędem w kroku 1 (wyczerpane stany na pierwszej stronie kategorii dla `expect(added).toBe(5)`), a ponowne uruchomienie `python scraper/import_products.py` przywraca stany z importu.
+Kroki 1 i 2 scenariusza wymagają sklepu z kategoriami i produktami zaimportowanymi według podrozdziału „Konfiguracja Webservice i import danych”, bo na samych produktach demonstracyjnych test nie znajdzie kategorii ani wyników wyszukiwania. Krok 1 otwiera kategorie „Batony” i „Mini batoniki” z mapy strony, więc nie zależy od górnego menu (menu sprawdza `deploy/verify.sh`). Z każdej kategorii dodaje do koszyka pięć różnych produktów z pierwszej strony listy, na przemian po 1 i 2 sztuki. Krok 2 wpisuje w pole wyszukiwarki frazę „baton” i dodaje jedną sztukę losowego produktu z wyników. Fraza trafia do pola, a nie do adresu, bo wejście wprost na `/index.php?controller=search&s=...` przekierowuje na `/szukaj` bez parametru `s`. Po każdym dodaniu test sprawdza okno koszyka, a na końcu porównuje koszyk w sklepie z zawartością, którą sam policzył w trakcie. Pomija produkty, których stan nie wystarcza na daną ilość. Samo dodanie produktów do koszyka w krokach 1-2 nie zmienia stanów magazynowych, natomiast złożenie zamówienia w krokach 5-8 zmniejsza stan kupionych produktów w bazie; po kilku przebiegach bez odświeżenia danych objawia się to błędem w kroku 1 (wyczerpane stany na pierwszej stronie kategorii dla `expect(added).toBe(5)`), a ponowne uruchomienie `python scraper/import_products.py` przywraca stany z importu.
 
 Kroki 3 i 4 usuwają z koszyka 3 wybrane produkty (sekwencyjnie, sprawdzając zniknięcie każdego wiersza i zachowanie ilości pozostałych produktów), a następnie rejestrują nowe konto klienta na `/index.php?controller=registration` pod unikalnym adresem `e2e-<timestamp>-<losowy>@example.com`, zaznaczając wymagane zgody formularza. Po rejestracji test sprawdza stan zalogowania w nagłówku sklepu oraz to, że koszyk nadal zawiera te same produkty i ilości.
 
