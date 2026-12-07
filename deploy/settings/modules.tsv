@@ -32,7 +32,7 @@ ps_facetedsearch	enabled
 ps_faviconnotificationbo	enabled
 ps_featuredproducts	enabled
 ps_googleanalytics	enabled
-ps_imageslider	enabled
+ps_imageslider	disabled
 ps_languageselector	enabled
 ps_linklist	enabled
 ps_mainmenu	enabled
