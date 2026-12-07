@@ -42,7 +42,11 @@ async function readProduct(page: Page): Promise<{ name: string; stock: number }>
   const name = ((await page.getByRole('heading', { level: 1 }).textContent()) ?? '').trim();
   const addButton = page.getByRole('button', { name: 'Dodaj do koszyka' });
   const stockElement = page.locator('.product-quantities [data-stock]');
-  if ((await stockElement.count()) === 0 || !(await addButton.isEnabled())) {
+  if (
+    (await stockElement.count()) === 0 ||
+    (await addButton.count()) === 0 ||
+    !(await addButton.isEnabled())
+  ) {
     return { name, stock: 0 };
   }
   return { name, stock: Number(await stockElement.getAttribute('data-stock')) };

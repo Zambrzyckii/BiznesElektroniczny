@@ -27,6 +27,29 @@ export default [
           message: 'Use Playwright auto-waiting assertions instead of fixed polling.',
         },
       ],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'timers',
+              message: 'Use Playwright auto-waiting assertions instead of fixed delays.',
+            },
+            {
+              name: 'node:timers',
+              message: 'Use Playwright auto-waiting assertions instead of fixed delays.',
+            },
+            {
+              name: 'timers/promises',
+              message: 'Use Playwright auto-waiting assertions instead of fixed delays.',
+            },
+            {
+              name: 'node:timers/promises',
+              message: 'Use Playwright auto-waiting assertions instead of fixed delays.',
+            },
+          ],
+        },
+      ],
       'no-restricted-properties': [
         'error',
         {
