@@ -207,6 +207,10 @@ Kroki 1 i 2 scenariusza wymagają sklepu z kategoriami i produktami zaimportowan
 
 Kroki 3 i 4 usuwają z koszyka 3 wybrane produkty (sekwencyjnie, sprawdzając zniknięcie każdego wiersza i zachowanie ilości pozostałych produktów), a następnie rejestrują nowe konto klienta na `/index.php?controller=registration` pod unikalnym adresem `e2e-<timestamp>-<losowy>@example.com`, zaznaczając wymagane zgody formularza. Po rejestracji test sprawdza stan zalogowania w nagłówku sklepu oraz to, że koszyk nadal zawiera te same produkty i ilości. Cały scenariusz w `tests/scenario.spec.ts` ma limit czasu 300 s (zgodny z wymaganiem W4 ≤ 5 min), żeby na wolniejszych środowiskach (np. emulacja `linux/amd64` lub zimny cache) nie przerywał się na 120 s z konfiguracji bazowej.
 
+## Odbiór
+
+Przygotowanie stanowiska, kolejność prezentacji, sprawdzenia prowadzącego i zasady modyfikacji na żywo opisuje [docs/acceptance.md](docs/acceptance.md).
+
 ## Zespół
 
 | Imię i nazwisko | GitHub |
