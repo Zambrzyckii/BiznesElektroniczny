@@ -8,7 +8,7 @@ const MAX_REQUESTS = Number(process.env.CRAWL_MAX ?? 2500);
 const MIN_PAGES = 200;
 // Links that change state or depend on a session are not crawled.
 const SKIP = /(mylogout|logout|[?&]add=|[?&]delete=|[?&]action=|[?&]token=|controller=cart|\/koszyk|[?&]order=|mailto:|tel:|javascript:)/i;
-const ENGLISH = /> *(Products|Our company|Sample|Lorem ipsum|Our stores|Legal Notice|Secure payment)\b/g;
+const ENGLISH = /> *(Products|Our company|Sample|Lorem ipsum|Our stores|Legal Notice|Secure payment|Security policy|Delivery policy|Return policy|The personal data you provide)\b/g;
 
 function linksIn(html: string, base: string, origin: string): string[] {
   const found: string[] = [];
@@ -36,7 +36,8 @@ function linksIn(html: string, base: string, origin: string): string[] {
 
 test('crawler finds no HTTP errors and no installer texts on 200+ pages', async ({ request, baseURL }) => {
   const origin = new URL(baseURL ?? 'https://localhost').origin;
-  const queue = [`${origin}/`];
+  // The registration page shows the ps_dataprivacy consent text, so the crawl starts there too.
+  const queue = [`${origin}/`, `${origin}/index.php?controller=registration`];
   const seen = new Set<string>(queue);
   // Pages are counted by their final address, so a link that redirects to a page already visited is not counted twice.
   const pages = new Set<string>();
