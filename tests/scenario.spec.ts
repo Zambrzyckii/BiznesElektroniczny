@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 
 async function productUrls(page: Page): Promise<string[]> {
@@ -50,9 +51,10 @@ async function readCart(page: Page): Promise<Record<string, number>> {
   return actualCart;
 }
 
-test('W4 shopping scenario', async ({ page }) => {
+test('W4 shopping scenario', async ({ page }, testInfo) => {
   test.setTimeout(300_000);
   const cart: Record<string, number> = {};
+  let orderReference = '';
 
   await test.step('Open the home page', async () => {
     await page.goto('/');
@@ -164,5 +166,131 @@ test('W4 shopping scenario', async ({ page }) => {
 
     await page.goto('/index.php?controller=cart&action=show');
     expect(await readCart(page)).toEqual(cart);
+  });
+
+  await test.step('Proceed to checkout and fill the delivery address', async () => {
+    await page.locator('.cart-detailed-actions a.btn-primary').click();
+
+    const addressStep = page.locator('#checkout-addresses-step');
+    const addressForm = addressStep.locator('form');
+    await expect(addressStep).toBeVisible();
+    await expect(addressForm).toBeVisible();
+    await expect(addressForm.locator('select[name="id_country"]')).toHaveValue('14');
+
+    await addressForm.locator('input[name="address1"]').fill('ul. Testowa 10');
+    await addressForm.locator('input[name="postcode"]').fill('00-001');
+    await addressForm.locator('input[name="city"]').fill('Warszawa');
+
+    const deliveryConfirmButton = page.locator(
+      '#checkout-delivery-step button[name="confirmDeliveryOption"]',
+    );
+    const addressErrors = page.locator(
+      '#notifications .alert-danger:visible, #checkout-addresses-step .alert-danger:visible',
+    );
+    await addressStep.locator('button[name="confirm-addresses"]').click();
+    await expect(deliveryConfirmButton.or(addressErrors).first()).toBeVisible({ timeout: 15_000 });
+    expect(await addressErrors.allInnerTexts()).toEqual([]);
+    await expect(deliveryConfirmButton).toBeVisible();
+  });
+
+  const carrierName = 'Kurier ekspresowy';
+
+  await test.step('Select a delivery carrier', async () => {
+    const deliveryStep = page.locator('#checkout-delivery-step');
+    const carrierOption = deliveryStep.locator('.delivery-option').filter({
+      has: page.locator('.carrier-name', {
+        hasText: new RegExp(`^\\s*${carrierName}\\s*$`),
+      }),
+    });
+    await expect(carrierOption).toHaveCount(1);
+    await expect(carrierOption).toBeVisible();
+
+    const carrierRadio = carrierOption.locator('input[type="radio"]');
+    await carrierRadio.check();
+    await expect(carrierRadio).toBeChecked();
+
+    const paymentOptions = page.locator('#checkout-payment-step .payment-options');
+    const deliveryErrors = page.locator(
+      '#notifications .alert-danger:visible, #checkout-delivery-step .alert-danger:visible',
+    );
+    await deliveryStep.locator('button[name="confirmDeliveryOption"]').click();
+    await expect(paymentOptions.or(deliveryErrors).first()).toBeVisible({ timeout: 15_000 });
+    expect(await deliveryErrors.allInnerTexts()).toEqual([]);
+    await expect(paymentOptions).toBeVisible();
+  });
+
+  await test.step('Pay with cash on delivery and confirm the order', async () => {
+    const paymentStep = page.locator('#checkout-payment-step');
+    const codRadio = paymentStep.locator(
+      'input[name="payment-option"][data-module-name="ps_cashondelivery"]',
+    );
+    await expect(codRadio).toHaveCount(1);
+    await codRadio.check();
+    await expect(codRadio).toBeChecked();
+
+    const termsCheckboxes = page.locator('#conditions-to-approve input[type="checkbox"]');
+    for (const checkbox of await termsCheckboxes.all()) {
+      await checkbox.check();
+      await expect(checkbox).toBeChecked();
+    }
+
+    const submitButton = page.locator('#payment-confirmation button[type="submit"]');
+    await expect(submitButton).toBeEnabled();
+    await submitButton.click();
+
+    await expect(page).toHaveURL(/potwierdzenie-zamowienia|controller=order-confirmation/, {
+      timeout: 30_000,
+    });
+    await expect(page.locator('#content-hook_order_confirmation')).toBeVisible();
+    await expect(page.locator('#order-details')).toBeVisible();
+    await expect(page.locator('.alert-danger')).toHaveCount(0);
+
+    const referenceText = (await page.locator('#order-reference-value').textContent()) ?? '';
+    orderReference = referenceText.match(/\b[A-Z]{9}\b/)?.[0] ?? '';
+    expect(orderReference, `Unexpected order reference text: ${referenceText}`).toMatch(
+      /^[A-Z]{9}$/,
+    );
+    await expect(page.locator('#order-details')).toContainText(carrierName);
+  });
+
+  const orderRow = page.locator('table tbody tr').filter({
+    has: page.locator('th[scope="row"]', {
+      hasText: new RegExp(`^\\s*${orderReference}\\s*$`),
+    }),
+  });
+
+  await test.step('Check the order status in order history', async () => {
+    await page.goto('/index.php?controller=history');
+    await expect(page).toHaveURL(/historia-zamowien|controller=history/);
+    expect(await page.locator('.alert-danger:visible').allInnerTexts()).toEqual([]);
+    await expect(orderRow).toHaveCount(1);
+
+    const statusBadge = orderRow.locator('span.label-pill');
+    await expect(statusBadge).toBeVisible();
+    await expect(statusBadge).toHaveText('Oczekiwanie na płatność przy odbiorze');
+  });
+
+  await test.step('Download the VAT invoice and attach it to the test report', async () => {
+    const invoiceLink = orderRow.locator('a[href*="pdf-invoice"]');
+    await expect(invoiceLink).toHaveCount(1);
+    await expect(invoiceLink).toBeVisible();
+
+    const downloadPromise = page.waitForEvent('download', { timeout: 30_000 });
+    await invoiceLink.click();
+    const download = await downloadPromise;
+
+    expect(await download.failure()).toBeNull();
+    const filename = download.suggestedFilename();
+    expect(filename.toLowerCase()).toMatch(/\.pdf$/);
+
+    const invoicePath = testInfo.outputPath(filename);
+    await download.saveAs(invoicePath);
+    const pdfBytes = await readFile(invoicePath);
+    expect(pdfBytes.subarray(0, 4).toString('ascii')).toBe('%PDF');
+
+    await testInfo.attach(filename, {
+      path: invoicePath,
+      contentType: 'application/pdf',
+    });
   });
 });
